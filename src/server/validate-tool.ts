@@ -23,7 +23,6 @@ export const validateInput = z.object({
   profile: z.string().min(1).optional(),
   agreement: z.string().min(1).optional(), // agreement LABEL, never an id
   document: z.looseObject({ documentHeader: part, invoice: part }),
-  consignmentId: z.string().min(10).max(50).optional(),
 });
 export const finding = z.strictObject({
   source: z.enum(['local', 'stralfors']),
@@ -73,7 +72,7 @@ export function createValidateInvoice(deps: ValidateDeps): ToolDef<typeof valida
   return {
     spec: { name: 'validate_invoice', access: 'validate' },
     title: 'Validate invoice',
-    description: 'Dry-runs an invoice document and creates nothing. Three stages, stopping at the first with findings: input shape, a local check against the cached channel rules, then the native dry run. One round per call: when moreMayFollow is true, fix the findings and call again. valid is true only after the dry run accepts the document. Use synthetic data only: never real recipients or customer data. See get_rules for the rules of a channel.',
+    description: 'Dry-runs an invoice document and creates nothing. It uses its own throw-away consignmentId, so it never blocks the later send. Three stages, stopping at the first with findings: input shape, a local check against the cached channel rules, then the native dry run. One round per call: when moreMayFollow is true, fix the findings and call again. valid is true only after the dry run accepts the document. Use synthetic data only: never real recipients or customer data. See get_rules for the rules of a channel.',
     inputSchema: validateInput,
     outputSchema: validateOutput,
     // In PROD the route is a write verb whose safety rests on the vendor honouring test=true: do not promise read-only.
@@ -116,7 +115,9 @@ export function createValidateInvoice(deps: ValidateDeps): ToolDef<typeof valida
 
       let answer;
       try {
-        answer = await client.validateInvoice({ actionId: agreement.id, consignmentId: args.consignmentId ?? `validate-${uuid()}`, document: { ...args.document, documentHeader, invoice } });
+        // Always a throw-away id: the vendor stores a validated consignmentId like a sent one (7 d TEST / 35 d PROD), so a dry run
+        // with the real send's id would make that send a 409 duplicate. A caller's consignmentId is stripped by the schema.
+        answer = await client.validateInvoice({ actionId: agreement.id, consignmentId: `validate-${uuid()}`, document: { ...args.document, documentHeader, invoice } });
       } catch (e) {
         if (e instanceof ValidationFailedError) return result('dry_run', [...rejected(fromViolations(e.violations)), ...unavailable]);
         if (e instanceof BadRequestError) return result('dry_run', [...rejected(fromBadRequest(e.errors ?? {})), ...unavailable]);

@@ -126,8 +126,8 @@ describe('ordering and truncation', () => {
 
 describe('request-shape errors and the standard id', () => {
   it('a request the client refuses is a dry_run shape finding naming the field', async () => {
-    const x = await world();
-    const r = await x.run({ document: doc(), consignmentId: 'short' });
+    const x = await world({ uuid: () => '' }); // 'validate-' is 9 characters: below the client's 10
+    const r = await x.run({ document: doc() });
     expect(r).toMatchObject({ valid: false, stage: 'dry_run', moreMayFollow: true });
     expect(r.findings).toEqual([{ source: 'local', path: 'consignmentId', kind: 'shape', message: 'consignmentId is missing or has the wrong type.' }]);
     expect(x.requests(VALIDATE)).toHaveLength(0);

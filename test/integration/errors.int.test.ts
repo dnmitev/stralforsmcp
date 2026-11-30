@@ -56,10 +56,10 @@ describe.skipIf(!enabled)('vendor error shapes', () => {
 
   it('a 400 from the dry run and a 404 agreement keep their own fixed shapes', async () => {
     const doc = { documentHeader: { timeStamp: '2030-01-02T03:04:05Z', channelPriority: ['Custom'] }, invoice: { id: 'INV-IT-1' } };
-    const bad = await w.call('validate_invoice', { agreement: 'main', consignmentId: 'it-problem-details-1', document: doc });
+    const bad = await w.call('validate_invoice', { agreement: 'main', document: { ...doc, scenario: 'it-problem-details-1' } });
     expect(bad.isError).toBeFalsy();
     expect(JSON.stringify(bad)).not.toMatch(CANARY);
-    expect(errText(await w.call('validate_invoice', { agreement: 'gone', consignmentId: 'it-valid-000001', document: doc }))).toBe('agreement not found for this profile');
+    expect(errText(await w.call('validate_invoice', { agreement: 'gone', document: { ...doc, scenario: 'it-valid-000001' } }))).toBe('agreement not found for this profile');
   });
 
   it('nothing from any error body reached the client log, the server log or the audit', () => {

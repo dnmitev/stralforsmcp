@@ -42,7 +42,7 @@
         "bodyPatterns": [
           {
             "matchesJsonPath": {
-              "expression": "$.consignmentId",
+              "expression": "$.document.scenario",
               "equalTo": "it-valid-000001"
             }
           }
@@ -68,7 +68,7 @@
         "bodyPatterns": [
           {
             "matchesJsonPath": {
-              "expression": "$.consignmentId",
+              "expression": "$.document.scenario",
               "equalTo": "it-header-fault-1"
             }
           }
@@ -114,7 +114,7 @@
         "bodyPatterns": [
           {
             "matchesJsonPath": {
-              "expression": "$.consignmentId",
+              "expression": "$.document.scenario",
               "equalTo": "it-template-fault-1"
             }
           }
@@ -160,7 +160,7 @@
         "bodyPatterns": [
           {
             "matchesJsonPath": {
-              "expression": "$.consignmentId",
+              "expression": "$.document.scenario",
               "equalTo": "it-engine-fault-1"
             }
           }
@@ -202,7 +202,7 @@
         "bodyPatterns": [
           {
             "matchesJsonPath": {
-              "expression": "$.consignmentId",
+              "expression": "$.document.scenario",
               "equalTo": "it-problem-details-1"
             }
           }
