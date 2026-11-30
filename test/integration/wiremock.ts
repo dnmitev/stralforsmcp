@@ -79,6 +79,7 @@ export async function startWiremock(): Promise<WiremockStack> {
       },
       async reset() {
         await fetch(`${adminBase}/__admin/requests`, { method: 'DELETE' });
+        await fetch(`${adminBase}/__admin/scenarios/reset`, { method: 'POST' }); // stateful stubs (extended lookup: pending, then ready) start over per test
       },
       async stop() {
         try {

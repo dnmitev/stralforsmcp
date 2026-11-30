@@ -82,6 +82,23 @@ The server sends exactly once per call (no automatic retry). If you cancel while
 
 Input: **exactly one** of `invoiceNumber`, `extDocumentId`, `documentId`; optional `history: true` (needs a single document), `cursor`, `channelId`. Returns an outcome (`delivered`, `in_progress`, `refused`, `failed`, `unknown`) per document and per channel, plus the status when it is exactly a known status name (any other status is shown as `other`, because it could carry recipient text). A status this server does not recognise gives `unknown`, never `in_progress`. The outcome is about delivery, not payment: `PaymentRejected` or `PaymentCancelled` still mean the document was delivered. `hasMore` is true only when a `nextCursor` comes with it. Status lags by hours to days, so one call is a snapshot (`checkedAt`), not a stream. Recipient data is never returned. A document id is the short id (at most 10 letters or digits), not an agreement id.
 
+### `extended_channel_lookup` (PROD only)
+
+> On PROD, call extended_channel_lookup with candidates [{ referenceId: "first", kivraRecipient: { ssn: "<number 1>" } }, { referenceId: "company", einvoiceB2BRecipient: { lookupId: "<id>", format: "INVOICE", iso6523Code: "<scheme>" } }]. Show me the results per referenceId and any failedChannels.
+
+Input: 1 to 1000 `candidates`, each with a unique `referenceId` and at least one recipient object. The `referenceId` comes back in the answer, so make it a label (`first`, `customer-a`), never a personal or organisation number: a run of 6 or more digits is refused. Recipient objects use the vendor's field names; eInvoice B2C also accepts name, address and contact fields.
+
+| Result | Meaning |
+|---|---|
+| `available: ["Kivra"]` | the recipient can receive through Kivra |
+| `notAvailable: ["eInvoiceB2C"]` | the vendor checked eInvoice B2C and the recipient is not there |
+| `missing: true` | the vendor gave no answer for this `referenceId`; it does not mean "available nowhere" |
+| `failedChannels`, reason `not_configured` | the channel is not set up for this client; it is reported for no candidate |
+| `failedChannels`, reason `error` | the vendor reported another problem for that channel |
+| `unknownChannels: n` | the vendor named `n` channels this server does not know; they are left out. Report it |
+
+A candidate is only answered for the channels you gave recipient data for. Unlike `channel_lookup` (TEST, matches only), this answers yes and no explicitly per channel.
+
 ### `channel_lookup` (TEST only)
 
 > Call channel_lookup with channels ["Kivra"] and candidates ["<number 1>", "<number 2>"]. Don't pass a profile. Show me only `available`, `unrecognised`, and any reason.

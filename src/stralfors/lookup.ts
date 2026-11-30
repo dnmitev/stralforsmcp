@@ -6,6 +6,8 @@ export type FailReason = 'not_configured' | 'error';
 export type LookupChannelResult = { channel: string; available: boolean[] } | { channel: string; failed: true; reason: FailReason };
 
 const NOT_CONFIGURED = /configuration is missing/i;
+/** The fixed reason for a vendor channel error; the vendor sentence itself never leaves. */
+export const failReason = (error: string): FailReason => (NOT_CONFIGURED.test(error) ? 'not_configured' : 'error');
 
 /** Spelling-insensitive key: Unicode letters and digits only (NFKC, lower-case). Case, spaces and punctuation do not matter; an empty key never matches. */
 export const normalise = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -20,7 +22,7 @@ export function mapLookup(channels: readonly string[], candidates: readonly stri
     const a = byName.get(channel.toLowerCase());
     if (!a) return { channel, failed: true, reason: 'error' };
     const error = (a.error ?? '').trim();
-    if (error !== '') return { channel, failed: true, reason: NOT_CONFIGURED.test(error) ? 'not_configured' : 'error' };
+    if (error !== '') return { channel, failed: true, reason: failReason(error) };
     const matched = new Set(a.matchedCandidates.map(normalise));
     for (const m of a.matchedCandidates) if (!known.has(normalise(m))) unrecognised++; // per entry, before de-duplication: two odd spellings are two signals
     return { channel, available: keys.map((k) => k !== '' && matched.has(k)) };
