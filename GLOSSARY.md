@@ -179,6 +179,18 @@ Why a lookup channel has no availability: `not_configured` when the vendor says 
 The single 20-second deadline of one `channel_lookup` call, covering the start request and every poll. When it runs out the request in flight is aborted and the caller is told the lookup is still running (reason `timeout`); a caller cancel inside it stays a caller cancel.
 _Avoid_: polling deadline, upstream timeout (that applies to each vendor request)
 
+**Extended lookup** (Channel Lookup API, `extendedlookup`):
+A second, asynchronous Channel Lookup request: per candidate it takes recipient data for each lookup channel and answers the lookup channels where the recipient is available and where it is not. The vendor serves it in PROD only; its POST is the only POST the PROD guard allows (ADR 0033).
+_Avoid_: full lookup, lookup v2
+
+**Reference id** (`referenceId`):
+The caller's own label for one candidate of an extended lookup, unique within the request. The answer is keyed by it, so the recipient data itself never has to come back.
+_Avoid_: candidate id, recipient id
+
+**Recipient data** (`kivraRecipient`, `billoRecipient`, `einvoiceB2CRecipient`, `einvoiceB2BRecipient`):
+The per-channel identification of one extended-lookup candidate: a personal number, a name and address, a lookup id with format and scheme code. Personal data: only in the request body, never logged, audited, echoed or returned.
+_Avoid_: candidate (for the whole object), payload
+
 **Correlation id** (lookup):
 The vendor's handle for one started channel lookup, used only to read its answer. Never returned to the caller.
 _Avoid_: consignment id, lookup id

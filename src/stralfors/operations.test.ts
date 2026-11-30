@@ -387,3 +387,116 @@ describe('channel lookup operations', () => {
     expect(fake.apiRequests).toHaveLength(1); // the POST only: nothing was polled
   });
 });
+
+describe('extended channel lookup operations (11-01)', () => {
+  const CL = '/rest/outputmanagement/channellookup/v1';
+  const cid = randomUUID();
+  const kivra = (ref = 'r1') => ({ referenceId: ref, kivraRecipient: { ssn: '190000000001' } });
+  const full = () => ({
+    candidates: [
+      kivra('k1'),
+      { referenceId: 'b2c', einvoiceB2CRecipient: { ssn: '1', issuerOrgNumber: '2', customerReference: '3', eInvoiceAddress: '4', firstName: 'A', lastName: 'B', addressLine1: 'C', addressLine2: 'D', city: 'E', countryCode: 'SE', zipCode: '1', emailAddress: 'a@b.c', birthday: '2000-01-01', phoneNumber: '+1' } },
+      { referenceId: 'b2b', einvoiceB2BRecipient: { lookupId: '1', format: 'INVOICE', iso6523Code: '0007' } },
+      { referenceId: 'both', kivraRecipient: { ssn: '1' }, billoRecipient: { ssn: '1' } },
+    ],
+    subCustomers: ['s1'],
+  });
+  const run = async (api: Parameters<typeof startFakeApi>[0]['api'], f: (c: ReturnType<typeof testClient>['client']) => Promise<unknown>, o: Parameters<typeof testClient>[2] = {}) => {
+    fake = await startFakeApi({ pki, api });
+    const t = testClient(pki, fake, o);
+    return { out: await f(t.client), fake };
+  };
+
+  it.each(['test', 'prod'] as const)('extendedLookup POSTs the body as given, no query, and returns the correlation id (%s)', async (env) => {
+    const body = full();
+    const { out, fake: f } = await run((_q, res) => json(res, 201, { correlationId: cid }), (c) => c.extendedLookup(body), { extra: { STRALFORS_ENV: env } });
+    expect(out).toEqual({ correlationId: cid });
+    const r = f.apiRequests[0]!;
+    expect([r.method, r.url]).toEqual(['POST', `${CL}/extendedlookup`]);
+    expect(JSON.parse(r.body)).toEqual(body);
+  });
+
+  it('extendedLookup checks the request before any I/O and names paths only', async () => {
+    fake = await startFakeApi({ pki, api: (_q, res) => json(res, 201, { correlationId: cid }) });
+    const { client } = testClient(pki, fake);
+    const secret = canary('SSN');
+    const bad: unknown[] = [
+      { candidates: [] },
+      { candidates: Array.from({ length: 1001 }, (_, i) => kivra(`r${i}`)) },
+      { candidates: [{ referenceId: '', kivraRecipient: { ssn: secret } }] },
+      { candidates: [kivra('same'), kivra('same')] },
+      { candidates: [{ referenceId: 'none' }] },
+      { candidates: [{ referenceId: 'x', kivraRecipient: { ssn: secret, extra: 'y' } }] },
+      { candidates: [{ ...kivra(), unknown: { ssn: secret } }] },
+      { candidates: [kivra()], other: 1 },
+      { candidates: [{ referenceId: 'x', kivraRecipient: { ssn: 1 } }] },
+      { candidates: [{ referenceId: 'x'.repeat(101), kivraRecipient: { ssn: secret } }] },
+      { candidates: [{ referenceId: 'x', einvoiceB2CRecipient: { firstName: secret + 'x'.repeat(200) } }] },
+      { candidates: [kivra()], subCustomers: Array.from({ length: 101 }, () => 's') },
+      { candidates: [kivra()], subCustomers: ['x'.repeat(101)] },
+    ];
+    for (const b of bad) {
+      const err = await rejection(client.extendedLookup(b as never));
+      expect(err, JSON.stringify(b).slice(0, 80)).toBeInstanceOf(RequestValidationError);
+      expect(String(err) + JSON.stringify(err)).not.toContain(secret);
+    }
+    expect(fake.requests).toHaveLength(0);
+    await expect(client.extendedLookup({ candidates: Array.from({ length: 1000 }, (_, i) => kivra(`r${i}`)) })).resolves.toEqual({ correlationId: cid });
+  });
+
+  it('a non-uuid correlation id from the POST is a schema error', async () => {
+    fake = await startFakeApi({ pki, api: (_q, res) => json(res, 201, { correlationId: 'not-a-uuid' }) });
+    const { client } = testClient(pki, fake);
+    expect(await rejection(client.extendedLookup({ candidates: [kivra()] }))).toMatchObject({ kind: 'schema' });
+  });
+
+  it('extendedLookupResult GETs by uuid and reads null arrays as []', async () => {
+    const body = { candidates: [{ referenceId: 'k1', availableInChannels: ['Kivra'], notAvailableInChannels: null }, { referenceId: null, availableInChannels: null, notAvailableInChannels: ['Billo', 'NewChannel'] }], channelErrors: null };
+    const { out, fake: f } = await run((_q, res) => json(res, 200, body), (c) => c.extendedLookupResult(cid));
+    expect(f.apiRequests[0]!.url).toBe(`${CL}/extendedlookup/${cid}`);
+    expect(out).toEqual({ candidates: [{ referenceId: 'k1', availableInChannels: ['Kivra'], notAvailableInChannels: [] }, { referenceId: '', availableInChannels: [], notAvailableInChannels: ['Billo', 'NewChannel'] }], channelErrors: [] });
+    const empty = await run((_q, res) => json(res, 200, {}), (c) => c.extendedLookupResult(cid));
+    expect(empty.out).toEqual({ candidates: [], channelErrors: [] });
+    const errs = await run((_q, res) => json(res, 200, { channelErrors: [{ channel: 'Kivra', error: 'x' }, { channel: 'Billo', error: null }] }), (c) => c.extendedLookupResult(cid));
+    expect(errs.out).toEqual({ candidates: [], channelErrors: [{ channel: 'Kivra', error: 'x' }, { channel: 'Billo', error: '' }] });
+  });
+
+  it('extendedLookupResult refuses a non-uuid id before any I/O', async () => {
+    fake = await startFakeApi({ pki, api: (_q, res) => json(res, 200, {}) });
+    const { client } = testClient(pki, fake);
+    for (const id of ['x', `${cid}/x`, `${cid} `, '']) expect(await rejection(client.extendedLookupResult(id))).toBeInstanceOf(RequestValidationError);
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('the POST is not replayed on 401', async () => {
+    fake = await startFakeApi({ pki, api: (_q, res) => json(res, 401, { message: 'no' }) });
+    const { client } = testClient(pki, fake);
+    expect(await rejection(client.extendedLookup({ candidates: [kivra()] }))).toMatchObject({ kind: 'auth' });
+    expect(fake.apiRequests.map((r) => r.method)).toEqual(['POST']);
+  });
+
+  it.each([400, 404, 500])('a vendor %i that echoes candidate data reaches no message, JSON or log line', async (status) => {
+    const ssn = canary('SSN');
+    const name = canary('NAME');
+    const ref = canary('REF');
+    const echo = { message: `${ssn} ${name}`, title: ref, errors: { [`candidates[0].${ref}`]: [`${ssn} invalid`] }, compositeFault: { faults: [{ faultCode: 'x', explanationText: name, paramValues: [{ param: ref, value: ssn }] }] } };
+    const log = memoryLogger();
+    fake = await startFakeApi({ pki, api: (_q, res) => json(res, status, echo) });
+    const { client } = testClient(pki, fake, { logger: log.logger });
+    const body = { candidates: [{ referenceId: ref, einvoiceB2CRecipient: { ssn, firstName: name } }] };
+    const errs = [await rejection(client.extendedLookup(body)), await rejection(client.extendedLookupResult(cid))];
+    for (const err of errs) {
+      expect(err).toBeTruthy();
+      for (const text of [String(err), JSON.stringify(err), log.text()]) for (const c of [ssn, name, ref, cid]) expect(text).not.toContain(c);
+    }
+  });
+
+  it('the correlation id is masked in logs', async () => {
+    const log = memoryLogger();
+    fake = await startFakeApi({ pki, api: (_q, res) => json(res, 500, { message: 'x' }) });
+    const { client } = testClient(pki, fake, { logger: log.logger });
+    await rejection(client.extendedLookupResult(cid));
+    expect(log.text()).not.toContain(cid);
+    expect(log.text()).toContain('/channellookup/v1/extendedlookup/*');
+  });
+});

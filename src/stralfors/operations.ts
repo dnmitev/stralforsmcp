@@ -62,6 +62,34 @@ export const lookupRequest = z.object({ channels: z.array(z.string().regex(/^[A-
 const lookupStarted = unwrap(z.looseObject({ correlationId: z.string().min(1).refine((v) => v.isWellFormed()) }));
 const lookupResult = unwrap(z.looseObject({ results: z.array(z.looseObject({ channel: z.string(), matchedCandidates: z.array(z.string()), error: z.string().nullish() })) }));
 
+/**
+ * Extended lookup request (ADR 0033): the vendor's field names, strict objects, every string bounded. Recipient data is personal data
+ * (names, addresses, personal numbers): it only travels in the body and is never logged, traced, audited or echoed.
+ */
+const field = z.string().max(200);
+const ssnOnly = z.strictObject({ ssn: field.optional() });
+const RECIPIENTS = ['kivraRecipient', 'billoRecipient', 'einvoiceB2CRecipient', 'einvoiceB2BRecipient'] as const;
+const extendedCandidate = z
+  .strictObject({
+    referenceId: z.string().min(1).max(100),
+    kivraRecipient: ssnOnly.optional(),
+    billoRecipient: ssnOnly.optional(),
+    einvoiceB2CRecipient: z.strictObject(Object.fromEntries(['ssn', 'issuerOrgNumber', 'customerReference', 'eInvoiceAddress', 'firstName', 'lastName', 'addressLine1', 'addressLine2', 'city', 'countryCode', 'zipCode', 'emailAddress', 'birthday', 'phoneNumber'].map((k) => [k, field.optional()]))).optional(),
+    einvoiceB2BRecipient: z.strictObject({ lookupId: field.optional(), format: field.optional(), iso6523Code: field.optional() }).optional(),
+  })
+  .refine((c) => RECIPIENTS.some((k) => c[k] !== undefined), { message: 'a candidate needs recipient data' });
+export const extendedLookupRequest = z.strictObject({
+  candidates: z.array(extendedCandidate).min(1).max(1000).refine((cs) => new Set(cs.map((c) => c.referenceId)).size === cs.length, { message: 'referenceIds must be unique' }),
+  subCustomers: z.array(z.string().min(1).max(100)).max(100).optional(),
+});
+const extendedStarted = unwrap(z.looseObject({ correlationId: z.uuid() }));
+const list = z.array(z.string()).nullish().transform((v) => v ?? []);
+const extendedResult = unwrap(z.looseObject({
+  candidates: z.array(z.looseObject({ referenceId: z.string().nullish().transform((v) => v ?? ''), availableInChannels: list, notAvailableInChannels: list })).nullish().transform((v) => v ?? []),
+  channelErrors: z.array(z.looseObject({ channel: z.string(), error: z.string().nullish().transform((v) => v ?? '') })).nullish().transform((v) => v ?? []),
+}));
+const fieldsOf = (e: z.ZodError) => [...new Set(e.issues.map((i) => String(i.path[0] ?? 'body')))];
+
 interface Opts<T> { schema?: z.ZodType<T>; query?: Record<string, string>; operation?: string; noReplay?: boolean }
 interface Core {
   get<T = unknown>(path: string, opts?: Opts<T>): Promise<T>;
@@ -99,6 +127,17 @@ export function operations(c: Core) {
       return c.post(`${CL}/lookup`, body, { schema: lookupStarted, operation: 'channelLookup', noReplay: true });
     },
     channelLookupResult: (correlationId: string) => get('channelLookupResult', `${CL}/lookup/${encodeURIComponent(correlationId)}`, lookupResult),
+    /** Starts an extended lookup (POST, PROD only at the vendor; ADR 0033). Checked before any I/O; the error names top-level fields only. */
+    async extendedLookup(body: z.input<typeof extendedLookupRequest>) {
+      const check = extendedLookupRequest.safeParse(body);
+      if (!check.success) throw new RequestValidationError(`invalid request: ${fieldsOf(check.error).join(', ')}`, { fields: fieldsOf(check.error) });
+      return c.post(`${CL}/extendedlookup`, body, { schema: extendedStarted, operation: 'extendedLookup', noReplay: true });
+    },
+    /** Reads an extended lookup result. The vendor answers 400 while it is not ready and for an unknown id (SD-041); the caller decides. */
+    async extendedLookupResult(correlationId: string) {
+      if (!z.uuid().safeParse(correlationId).success) throw new RequestValidationError('invalid request: correlationId', { fields: ['correlationId'] });
+      return get('extendedLookupResult', `${CL}/extendedlookup/${correlationId}`, extendedResult);
+    },
     /** Dry run only: always test=true, there is no way to send test=false from here. */
     async validateInvoice(body: z.input<typeof validateRequest>) {
       checkInvoice(body);

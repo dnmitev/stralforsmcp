@@ -134,3 +134,24 @@ describe('lookup access class (channel_lookup, TEST only)', () => {
     }
   });
 });
+
+describe('extendedLookup access class (extended channel lookup, PROD only, 11-01)', () => {
+  const ext = tool('extendedLookup');
+  const ctx = (role: Role, member: Env[], env: Env, over: Partial<Parameters<typeof decide>[0]> = {}) =>
+    ({ principal: who(role, member), env, allowWrite: false, prodValidateEnabled: false, tool: ext, ...over }) as Parameters<typeof decide>[0];
+  it('dev with prod access is allowed in prod without any flag or scope claim', () => {
+    expect(decide(ctx('dev', ['prod'], 'prod'))).toEqual({ allow: true });
+  });
+  it.each<Role>(['qa', 'pm'])('%s is denied in prod by the role rule', (role) => {
+    expect(decide(ctx(role, ['prod'], 'prod'))).toEqual({ allow: false, reason: 'role' });
+  });
+  it.each<Role>(['dev', 'qa', 'pm'])('%s is denied in test with reason extendedLookup, even with every flag on', (role) => {
+    expect(decide(ctx(role, ['test'], 'test', { allowWrite: true, prodValidateEnabled: true, claims: scopes(WRITE_SCOPE, 'channellookup.write') }))).toEqual({ allow: false, reason: 'extendedLookup' });
+  });
+  it('env membership is still checked first', () => {
+    expect(decide(ctx('dev', ['test'], 'prod'))).toEqual({ allow: false, reason: 'env' });
+  });
+  it('plain lookup is still denied in prod', () => {
+    expect(decide({ ...ctx('dev', ['prod'], 'prod'), tool: tool('lookup') })).toEqual({ allow: false, reason: 'lookup' });
+  });
+});

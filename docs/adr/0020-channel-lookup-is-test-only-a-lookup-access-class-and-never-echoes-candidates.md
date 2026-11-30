@@ -3,6 +3,8 @@ status: accepted
 ---
 # channel_lookup is TEST only, has its own access class and never echoes candidates
 
+Partly superseded by ADR 0033: the extended lookup request is PROD only and its POST is allowed in PROD. `channel_lookup` itself stays TEST only.
+
 `channel_lookup` asks the vendor's Channel Lookup API which delivery channels can reach a recipient. The API is asynchronous: a POST starts a lookup and returns a correlation id, a GET returns the completed result. The candidates are personal identifiers, and the answer lists matched candidates only.
 
 ## Decision

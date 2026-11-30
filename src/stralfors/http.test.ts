@@ -353,7 +353,7 @@ describe('R9 prod write guard', () => {
       ['test POST lookup with a query', pol('test'), 'POST', `${CL}/lookup?x=1`, false],
       ['test POST lookup trailing slash', pol('test'), 'POST', `${CL}/lookup/`, false],
       ['test POST lookup with an id', pol('test'), 'POST', `${CL}/lookup/abc`, false],
-      ['test POST extendedlookup', pol('test'), 'POST', `${CL}/extendedlookup`, false],
+      ['test POST extendedlookup (opened by ADR 0033)', pol('test'), 'POST', `${CL}/extendedlookup`, true],
       ['test POST lookup other version', pol('test'), 'POST', '/rest/outputmanagement/channellookup/v2/lookup', false],
       ['test POST lookup other service', pol('test'), 'POST', '/rest/outputmanagement/other/v1/lookup', false],
       ['test POST lookup lookalike', pol('test'), 'POST', `${CL}/lookup2`, false],
@@ -400,5 +400,60 @@ describe('R9 prod write guard', () => {
     ])('%s', (_n, policy, method, path, expected) => {
       expect(isAllowed(policy, method, path)).toBe(expected);
     });
+  });
+});
+
+describe('extended lookup routes in the write guard (11-01, ADR 0033)', () => {
+  const EXT = '/rest/outputmanagement/channellookup/v1/extendedlookup';
+  const LOOK = '/rest/outputmanagement/channellookup/v1/lookup';
+  const id = '3f2b8c9e-1a2b-4c3d-8e9f-0a1b2c3d4e5f';
+  const pol = (env: 'test' | 'prod', prodValidateEnabled = false) => ({ env, allowWrite: false, prodValidateEnabled });
+  it.each<['test' | 'prod', string, string, boolean]>([
+    ['prod', 'POST', EXT, true],
+    ['prod', 'post', EXT, true],
+    ['prod', 'GET', `${EXT}/${id}`, true],
+    ['prod', 'GET', `${EXT}/${id.toUpperCase()}`, true],
+    ['test', 'POST', EXT, true],
+    ['test', 'GET', `${EXT}/${id}`, true],
+    // refused on prod: everything around the two routes
+    ['prod', 'POST', LOOK, false],
+    ['prod', 'POST', `${EXT}?x=1`, false],
+    ['prod', 'POST', `${EXT}?`, true], // an empty query string is no query (URL drops it)
+    ['prod', 'POST', `${EXT}/`, false],
+    ['prod', 'POST', `${EXT}/${id}`, false],
+    ['prod', 'POST', EXT.replace('extendedlookup', 'ExtendedLookup'), false],
+    ['prod', 'POST', EXT.replace('extendedlookup', '%65xtendedlookup'), false],
+    ['prod', 'POST', `${EXT}x`, false],
+    ['prod', 'PUT', EXT, false],
+    ['prod', 'PATCH', EXT, false],
+    ['prod', 'DELETE', EXT, false],
+    ['prod', 'DELETE', `${EXT}/${id}`, false],
+    ['prod', 'GET', EXT, false],
+    ['prod', 'GET', `${EXT}/`, false],
+    ['prod', 'GET', `${EXT}/not-a-uuid`, false],
+    ['prod', 'GET', `${EXT}/${id}/x`, false],
+    ['prod', 'GET', `${EXT}/${id}x`, false],
+    ['prod', 'GET', `${EXT}/${id.slice(1)}`, false],
+    ['prod', 'GET', `${EXT}/${id.replaceAll('-', '')}`, false],
+    ['prod', 'GET', `${LOOK}/${id}`, false],
+    ['prod', 'GET', `/x${EXT}/${id}`, false], // anchored at the start
+    ['prod', 'GET', `/rest/outputmanagement/other/v1/extendedlookup/${id}`, false],
+    ['test', 'POST', `${EXT}?x=1`, false],
+    ['test', 'POST', `${EXT}/`, false],
+    ['test', 'PUT', EXT, false],
+  ])('%s %s %s -> %s', (env, method, path, allowed) => {
+    expect(isAllowed(pol(env), method, path)).toBe(allowed);
+    if (env === 'prod') expect(isAllowed(pol(env, true), method, path)).toBe(allowed);
+  });
+  it('the prod POST is refused and reported before any request when it is not the exact route', async () => {
+    fake = await startFakeApi({ pki, api: ping });
+    const onBlocked = vi.fn();
+    const { client } = testClient(pki, fake, { onBlocked, extra: { STRALFORS_ENV: 'prod' } });
+    await expect(client.post(`${EXT}?x=1`, {}, any)).rejects.toBeInstanceOf(WriteBlockedError);
+    await expect(client.post(LOOK, {}, any)).rejects.toBeInstanceOf(WriteBlockedError);
+    expect(fake.requests).toHaveLength(0);
+    expect(onBlocked).toHaveBeenCalledTimes(2);
+    await expect(client.post(EXT, {}, any)).resolves.toEqual({ pong: true });
+    expect(fake.apiRequests).toHaveLength(1);
   });
 });

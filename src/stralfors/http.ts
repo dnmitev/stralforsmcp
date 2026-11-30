@@ -24,6 +24,10 @@ const trackRead = (path: string) => path === `${TT}documents` || new RegExp(`^${
 
 // The one POST outside allowWrite: a Channel Lookup request creates no document and sends nothing. Exact path, no query, TEST only (PROD never reaches it).
 const LOOKUP = '/rest/outputmanagement/channellookup/v1/lookup';
+// Extended lookup (ADR 0033): served by the vendor on PROD only, creates no document, sends nothing. The only POST the PROD guard allows:
+// exact path, no query. Its result is a GET by uuid.
+const EXTENDED_LOOKUP = '/rest/outputmanagement/channellookup/v1/extendedlookup';
+const extendedRead = (path: string) => /^\/rest\/outputmanagement\/channellookup\/v1\/extendedlookup\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(path);
 // The one route allowWrite opens: sending an invoice. Exact path, no query, TEST only (ADR 0001 amendment, ADR 0028).
 const SEND = `${BASE}/v2/invoices/true`;
 
@@ -34,8 +38,9 @@ export function isAllowed(policy: { env: 'test' | 'prod'; allowWrite: boolean; p
   // the vendor binds query keys case-insensitively (.NET case folding, first value wins), so no key may sit next to the flag: the dry run is
   // exactly `?test=true` and nothing else (R-33, R-45)
   const dryRun = m === 'PUT' && path === `${BASE}/v2/invoices/validate` && u.search === '?test=true';
-  if (policy.env === 'prod') return (m === 'GET' && (PROD_READS.has(path) || trackRead(path))) || (dryRun && policy.prodValidateEnabled);
-  if (m === 'GET' || dryRun || (m === 'POST' && path === LOOKUP && u.search === '')) return true;
+  const extendedStart = m === 'POST' && path === EXTENDED_LOOKUP && u.search === '';
+  if (policy.env === 'prod') return (m === 'GET' && (PROD_READS.has(path) || trackRead(path) || extendedRead(path))) || extendedStart || (dryRun && policy.prodValidateEnabled);
+  if (m === 'GET' || dryRun || extendedStart || (m === 'POST' && path === LOOKUP && u.search === '')) return true;
   return policy.allowWrite && m === 'POST' && path === SEND && u.search === ''; // fail closed: the flag opens the send route and nothing else
 }
 
