@@ -21,7 +21,8 @@ describe.skipIf(!enabled)('tools through the real stack', () => {
   const served = async () => (await wm.journal()).filter((r) => !r.url.startsWith('/v1/oidc/'));
 
   const doc = (extra: Record<string, unknown> = {}) => ({ documentHeader: { timeStamp: '2030-01-02T03:04:05Z', channelPriority: ['EDI'] }, invoice: { id: 'INV-IT-1', ...extra } });
-  const validate = (consignmentId: string, o: Record<string, unknown> = {}) => w.call('validate_invoice', { agreement: 'main', consignmentId, document: doc(), ...o });
+  // the stubs pick the scenario from document.scenario: validate_invoice always sends its own throw-away consignmentId
+  const validate = (scenario: string, o: Record<string, unknown> = {}) => w.call('validate_invoice', { agreement: 'main', document: { ...doc(), scenario }, ...o });
 
   it('lists the tools of this phase', async () => {
     const names = (await w.client.listTools()).tools.map((t) => t.name);
@@ -102,11 +103,11 @@ describe.skipIf(!enabled)('tools through the real stack', () => {
     });
     afterAll(() => fresh?.close());
     it('200 string-wrapped body -> valid; the dry run is always test=true and carries the agreement', async () => {
-      expect(ok(await fresh.call('validate_invoice', { agreement: 'main', consignmentId: 'it-valid-000001', document: doc() }))).toEqual({ valid: true, stage: 'passed', findings: [], moreMayFollow: false });
+      expect(ok(await fresh.call('validate_invoice', { agreement: 'main', consignmentId: 'it-valid-000001', document: { ...doc(), scenario: 'it-valid-000001' } }))).toEqual({ valid: true, stage: 'passed', findings: [], moreMayFollow: false });
       const puts = await putBodies();
       expect(puts).toHaveLength(1);
       expect(query(puts[0]!.url).get('test')).toBe('true');
-      expect(JSON.parse(puts[0]!.body)).toMatchObject({ consignmentId: 'it-valid-000001', actionId: expect.stringMatching(/^10000000-/) });
+      expect(JSON.parse(puts[0]!.body)).toMatchObject({ consignmentId: expect.stringMatching(/^validate-[0-9a-f-]{36}$/), actionId: expect.stringMatching(/^10000000-/) }); // the caller's id is never sent
       const rules = (await served()).filter((e) => e.url.includes('/rules'));
       expect(rules.length).toBeGreaterThan(0);
       expect(rules.every((e) => query(e.url).get('templateStandardId') === '0')).toBe(true);
