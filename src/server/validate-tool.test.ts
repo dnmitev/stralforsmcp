@@ -30,14 +30,12 @@ describe('tool definition', () => {
     expect(t.spec).toEqual({ name: 'validate_invoice', access: 'validate' });
     expect(t.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true });
   });
-  it('input schema: document parts optional, consignmentId 10..50, strict output on findings', async () => {
+  it('input schema: document parts optional, consignmentId not an input, strict output on findings', async () => {
     const t = (await world()).tool;
     expect(t.inputSchema.safeParse({ document: {} }).success).toBe(true);
     expect(t.inputSchema.safeParse({ document: { documentHeader: {}, invoice: {}, extra: 1 } }).success).toBe(true);
-    expect(t.inputSchema.safeParse({ document: {}, consignmentId: 'x'.repeat(9) }).success).toBe(false);
-    expect(t.inputSchema.safeParse({ document: {}, consignmentId: 'x'.repeat(51) }).success).toBe(false);
-    expect(t.inputSchema.safeParse({ document: {}, consignmentId: 'x'.repeat(10) }).success).toBe(true);
-    expect(t.inputSchema.safeParse({ document: {}, consignmentId: 'x'.repeat(50) }).success).toBe(true);
+    const parsed = t.inputSchema.safeParse({ document: {}, consignmentId: 'x'.repeat(20) });
+    expect(parsed.success && 'consignmentId' in parsed.data).toBe(false);
     expect(t.inputSchema.safeParse({}).success).toBe(false);
   });
   it('output validates against its own schema on every stage', async () => {
@@ -222,13 +220,14 @@ describe('consignmentId', () => {
     await x.run({ document: doc() });
     expect(x.bodies()[0]!.consignmentId).toBe('validate-fixed-uuid');
   });
-  it('a caller-supplied one is passed upstream unchanged and never echoed', async () => {
-    const x = await world();
+  it('a caller-supplied one is never sent upstream (the vendor would reserve it) and never echoed', async () => {
+    const x = await world({ uuid: () => 'fixed-uuid' });
     const mine = `mine-${randomId()}`.slice(0, 40);
-    const r = await x.run({ document: doc(), consignmentId: mine });
-    expect(x.bodies()[0]!.consignmentId).toBe(mine);
+    const stale = { consignmentId: mine }; // no longer an input: a client that still sends it must be stripped
+    const r = await x.run({ document: doc(), ...stale });
+    expect(x.bodies()[0]!.consignmentId).toBe('validate-fixed-uuid');
     expect(JSON.stringify(r)).not.toContain(mine);
-    const bad = await x.call({ document: { documentHeader: {} }, consignmentId: mine });
+    const bad = await x.call({ document: { documentHeader: {} }, ...stale });
     expect(JSON.stringify(bad) + x.audit.text()).not.toContain(mine);
   });
   it('the document is passed upstream as given', async () => {
