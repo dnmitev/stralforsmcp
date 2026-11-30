@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { AgreementNotFoundError, ConfigError, SchemaError, createClient, loadConfig, StralforsError, type Profile, type StralforsClient } from '../src/stralfors/index.ts';
 import { createListChannels } from '../src/server/channels.ts';
@@ -10,7 +10,7 @@ import { createTrackDocument } from '../src/server/track-tool.ts';
 import { ToolInputError, type ToolContext } from '../src/server/tools.ts';
 
 type ReadClient = Pick<StralforsClient, 'token' | 'channels' | 'rules' | 'documentExample' | 'trackDocuments' | 'trackHistory'>;
-export interface Deps { client: ReadClient; profile: { id: string; agreements: Profile['agreements'] }; env: 'test' | 'prod' }
+export interface Deps { client: ReadClient; profile: { id: string; agreements: Profile['agreements']; country?: string }; env: 'test' | 'prod'; clientFingerprint?: string }
 export interface Opts { channels?: string[]; invoiceNumber?: string; agreementProbe?: boolean; now?: () => number }
 
 const norm = (id: string) => id.trim().toUpperCase().replaceAll('-', '_');
@@ -28,6 +28,18 @@ export function parseChannels(env: string | undefined): string[] | undefined {
   return list.length > 0 ? list : undefined;
 }
 
+/** First 8 hex of SHA-256: lets the maintainer match the client in use with another tool's (e.g. Postman's) without printing it. Never for secrets. */
+export const fingerprint = (clientId: string) => createHash('sha256').update(clientId).digest('hex').slice(0, 8);
+
+// Channels only one country's agreements carry: a profile listing the other country's marker is wired to the wrong client or agreement.
+const FOREIGN: Record<string, readonly string[]> = { SE: ['AvtaleGiro', 'WeMailNO'], NO: ['eBrevWeMail'] };
+class CountryMismatch extends Error { readonly kind = 'country-mismatch'; }
+const checkCountry = (country: string | undefined, channels: string[]) => {
+  const bad = channels.filter((c) => FOREIGN[country?.toUpperCase() ?? '']?.includes(c));
+  if (bad.length > 0) throw new CountryMismatch(bad.join(', '));
+  return channels;
+};
+
 const leaves = (v: unknown): number => (v !== null && typeof v === 'object' ? Object.values(v).reduce<number>((n, x) => n + leaves(x), 0) : 1);
 /** A status is printed only when it is exactly a known status name; anything else may be free text and shows its length only. */
 const shown = (s: unknown): string => {
@@ -35,12 +47,14 @@ const shown = (s: unknown): string => {
   return safeMessage(t) !== undefined ? t : `<other len=${t.length}>`;
 };
 const ANSWERED = new Error('answered'); // the agreement probe got channels for a made-up id
-const kindOf = (e: unknown) => (e instanceof StralforsError ? e.kind : e instanceof ToolInputError ? 'input' : e === ANSWERED ? 'unexpected' : 'unknown');
+const kindOf = (e: unknown) => (e instanceof StralforsError || e instanceof CountryMismatch ? e.kind : e instanceof ToolInputError ? 'input' : e === ANSWERED ? 'unexpected' : 'unknown');
 
 /** Builds the report from the real read tools. Shapes only: counts, kinds, key names, outcomes; never a value, id or upstream message. */
-export async function report({ client, profile, env }: Deps, opts: Opts = {}): Promise<string> {
+export async function report({ client, profile, env, clientFingerprint }: Deps, opts: Opts = {}): Promise<string> {
   const { scopes, exp, customerCountry } = (await client.token.get()).claims.summary();
-  const out = [`env: ${env}`, `profile: ${profile.id}`, `scopes: ${scopes.join(' ')}`, `exp: ${exp}`, `customerCountry: ${customerCountry ?? 'none'}`];
+  const out = [`env: ${env}`, `profile: ${profile.id}`, `client: ${clientFingerprint ?? 'none'}`, `scopes: ${scopes.join(' ')}`, `exp: ${exp}`, `customerCountry: ${customerCountry ?? 'none'}`,
+    // without ACTION_IDS only the client catalogue is read, which lists every country's channels: say so, it is not an agreement's list
+    `agreements: ${profile.agreements.length > 0 ? profile.agreements.length : 'none (only the client catalogue below; set ACTION_IDS to check an agreement)'}`];
   const clients = new Map([[profile.id, client]]);
   const cache = createRulesCache({ ttlMs: 60_000 });
   const ctx = {} as ToolContext; // the read tools never touch the context
@@ -51,15 +65,16 @@ export async function report({ client, profile, env }: Deps, opts: Opts = {}): P
   const step = async (name: string, f: () => Promise<string>) => {
     try { out.push(`ok ${name}: ${await f()}`); } catch (e) {
       // a schema miss names the failing schema paths (our own keys and indexes, never a value) so a live run shows what to fix
-      const at = e instanceof SchemaError ? ` at ${[...new Set(e.issues.map((i) => i.path || '(root)'))].slice(0, 10).join(', ')}` : '';
-      out.push(`fail ${kindOf(e)} ${name}:${at}`);
+      const at = e instanceof SchemaError ? ` at ${[...new Set(e.issues.map((i) => i.path || '(root)'))].slice(0, 10).join(', ')}` : e instanceof CountryMismatch ? ` ${e.message}` : ''; // mismatch: vendor channel names only
+      const status = e instanceof StralforsError && e.status !== undefined ? ` status=${e.status}` : ''; // a number only, never the body
+      out.push(`fail ${kindOf(e)} ${name}:${at}${status}`);
     }
   };
 
   for (const [i, a] of profile.agreements.entries()) {
     const label = a.label ?? `#${i + 1}`;
     const byTool = a.label !== undefined && profile.agreements.filter((x) => x.label === a.label).length === 1;
-    await step(`list_channels ${label}`, async () => (await (byTool ? listChannels.run({ agreement: a.label }, ctx).then((r) => r.channels) : client.channels(a.id))).join(', ')); // the tool resolves by label (first match): unlabelled and duplicate-labelled agreements go straight to the client
+    await step(`list_channels ${label}`, async () => checkCountry(profile.country, await (byTool ? listChannels.run({ agreement: a.label }, ctx).then((r) => r.channels) : client.channels(a.id))).join(', ')); // the tool resolves by label (first match): unlabelled and duplicate-labelled agreements go straight to the client
   }
   // R-38: a made-up agreement id must come back as a JSON 404 (agreement_not_found), never as a route 404 or a success
   if (opts.agreementProbe) await step('agreement probe', async () => {
@@ -104,7 +119,7 @@ async function main(): Promise<number> {
     const config = loadConfig(process.env);
     const profile = pickProfile(config.profiles, process.env['LIVE_PROFILE']);
     client = createClient({ config, profileId: profile.id });
-    const text = await report({ client, profile, env: config.env }, { channels: parseChannels(process.env['LIVE_CHECK_CHANNELS']), invoiceNumber: process.env['LIVE_CHECK_INVOICE_NUMBER'] || undefined, agreementProbe: process.env['LIVE_CHECK_AGREEMENT_PROBE'] === '1' });
+    const text = await report({ client, profile: { id: profile.id, agreements: profile.agreements, country: profile.country }, env: config.env, clientFingerprint: fingerprint(profile.clientId) }, { channels: parseChannels(process.env['LIVE_CHECK_CHANNELS']), invoiceNumber: process.env['LIVE_CHECK_INVOICE_NUMBER'] || undefined, agreementProbe: process.env['LIVE_CHECK_AGREEMENT_PROBE'] === '1' });
     console.log(text);
     return /^fail /m.test(text) ? 1 : 0;
   } catch (e) {
