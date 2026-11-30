@@ -23,7 +23,7 @@ import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { AgreementNotFoundError, Claims, ConfigError, ForbiddenError, SchemaError, UpstreamError } from '../src/stralfors/index.ts';
 import { channel, page, rawDoc, receiverCanaries } from '../test/helpers/track.ts';
-import { parseChannels, pickProfile, report } from './live-read-check.ts';
+import { fingerprint, parseChannels, pickProfile, report } from './live-read-check.ts';
 
 // ---- fake builders -------------------------------------------------------------------------------------------------
 const hex = () => randomBytes(5).toString('hex');
@@ -368,5 +368,48 @@ describe('06-01 AC-1/AC-4: report names the profile, optional agreement probe', 
     expect(line(other, 'fail upstream agreement probe:')).toBeDefined();
     const ok = await run(world(c), { agreementProbe: true });
     expect(line(ok, 'fail unexpected agreement probe:')).toBeDefined();
+  });
+});
+
+// ---- plan 10-01: client fingerprint + country mismatch ------------------------------------------------------------
+describe('10-01: client fingerprint', () => {
+  it('fingerprint() is the first 8 hex of SHA-256 of the id', () => {
+    expect(fingerprint('abc')).toBe('ba7816bf');
+  });
+  it('prints the fingerprint it is given; neither the secret nor its hash reaches the output', async () => {
+    const c = canaries();
+    const w = world(c);
+    const secret = cn('secret');
+    const deps = { ...w.deps(), profile: { ...w.deps().profile, clientSecret: secret }, clientFingerprint: fingerprint(cn('clientId')) } as Parameters<typeof report>[0];
+    const out = await report(deps, { now: () => 0 });
+    expect(out).toContain(`client: ${deps.clientFingerprint}`);
+    expect(out).not.toContain(secret);
+    expect(out).not.toContain(fingerprint(secret));
+  });
+  it('says none when no fingerprint is given', async () => {
+    expect(await run(world(canaries()))).toContain('client: none');
+  });
+});
+
+describe('10-01: country mismatch', () => {
+  const withCountry = (country: string, chans: string[]) => {
+    const w = world(canaries(), { channels: async () => chans, agreements: [{ label: 'main', id: 'x' }] });
+    return report({ ...w.deps('prod'), profile: { ...w.deps().profile, country } } as Parameters<typeof report>[0], { now: () => 0, channels: [] });
+  };
+  it.each([['SE', ['EDI', 'AvtaleGiro', 'Custom'], 'AvtaleGiro'], ['SE', ['WeMailNO'], 'WeMailNO'], ['NO', ['EDI', 'eBrevWeMail'], 'eBrevWeMail'], ['se', ['AvtaleGiro'], 'AvtaleGiro']])(
+    'a %s profile listing %j fails country-mismatch naming only %s', async (country, chans, bad) => {
+      const out = await withCountry(country, chans);
+      expect(line(out, 'list_channels main')).toBe(`fail country-mismatch list_channels main: ${bad}`);
+      expect(out).toMatch(/^fail /m);
+    });
+  it.each([['SE', ['EDI', 'eInvoice', 'eBrevWeMail']], ['NO', ['EDI', 'eInvoice', 'WeMailNO', 'AvtaleGiro']], ['DK', ['AvtaleGiro', 'eBrevWeMail']]])(
+    'a %s profile listing %j passes', async (country, chans) => {
+      const out = await withCountry(country, chans);
+      expect(line(out, 'list_channels main')).toMatch(/^ok /);
+      expect(out).not.toContain('country-mismatch');
+    });
+  it('no country (older callers) means no check', async () => {
+    const w = world(canaries(), { channels: async () => ['AvtaleGiro'], agreements: [{ label: 'main', id: 'x' }] });
+    expect(await run(w, { channels: [] })).not.toContain('country-mismatch');
   });
 });
