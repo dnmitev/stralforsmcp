@@ -413,3 +413,14 @@ describe('10-01: country mismatch', () => {
     expect(await run(w, { channels: [] })).not.toContain('country-mismatch');
   });
 });
+
+describe('10-01: a profile without agreements says so', () => {
+  it('prints that only the client catalogue is checked when no agreement is configured', async () => {
+    const out = await run(world(canaries(), { agreements: [] }));
+    expect(out).toContain('agreements: none (only the client catalogue below; set ACTION_IDS to check an agreement)');
+    expect(line(out, 'list_channels')).toBeUndefined();
+  });
+  it('prints the agreement count otherwise', async () => {
+    expect(await run(world(canaries()))).toContain('agreements: 2');
+  });
+});

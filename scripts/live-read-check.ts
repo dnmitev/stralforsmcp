@@ -52,7 +52,9 @@ const kindOf = (e: unknown) => (e instanceof StralforsError || e instanceof Coun
 /** Builds the report from the real read tools. Shapes only: counts, kinds, key names, outcomes; never a value, id or upstream message. */
 export async function report({ client, profile, env, clientFingerprint }: Deps, opts: Opts = {}): Promise<string> {
   const { scopes, exp, customerCountry } = (await client.token.get()).claims.summary();
-  const out = [`env: ${env}`, `profile: ${profile.id}`, `client: ${clientFingerprint ?? 'none'}`, `scopes: ${scopes.join(' ')}`, `exp: ${exp}`, `customerCountry: ${customerCountry ?? 'none'}`];
+  const out = [`env: ${env}`, `profile: ${profile.id}`, `client: ${clientFingerprint ?? 'none'}`, `scopes: ${scopes.join(' ')}`, `exp: ${exp}`, `customerCountry: ${customerCountry ?? 'none'}`,
+    // without ACTION_IDS only the client catalogue is read, which lists every country's channels: say so, it is not an agreement's list
+    `agreements: ${profile.agreements.length > 0 ? profile.agreements.length : 'none (only the client catalogue below; set ACTION_IDS to check an agreement)'}`];
   const clients = new Map([[profile.id, client]]);
   const cache = createRulesCache({ ttlMs: 60_000 });
   const ctx = {} as ToolContext; // the read tools never touch the context
