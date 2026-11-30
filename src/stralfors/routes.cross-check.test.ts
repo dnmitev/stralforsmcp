@@ -43,6 +43,8 @@ const TABLE: Record<string, { method: string; prod: boolean; prodValidate: boole
   trackHistory: { method: 'GET', prod: true, prodValidate: true, test: true, audit: 'DELETE /rest/outputmanagement/*/v1/document/*/*' },
   channelLookup: { method: 'POST', prod: false, prodValidate: false, test: true, audit: 'DELETE /rest/outputmanagement/*/v1/*' },
   channelLookupResult: { method: 'GET', prod: false, prodValidate: false, test: true, audit: 'DELETE /rest/outputmanagement/*/v1/*/*' },
+  extendedLookup: { method: 'POST', prod: true, prodValidate: true, test: true, audit: 'DELETE /rest/outputmanagement/*/v1/*' },
+  extendedLookupResult: { method: 'GET', prod: true, prodValidate: true, test: true, audit: 'DELETE /rest/outputmanagement/*/v1/*/*' },
   validateInvoice: { method: 'PUT', prod: false, prodValidate: true, test: true, audit: 'DELETE /rest/outputmanagement/apiomni/v2/invoices/validate' },
   sendInvoice: { method: 'POST', prod: false, prodValidate: false, test: false, testWrite: true, audit: 'DELETE /rest/outputmanagement/apiomni/v2/invoices/true' },
 };
@@ -56,7 +58,8 @@ function callAll() {
   const done: Promise<unknown>[] = [
     ops.apiInfo(), ops.healthV1(), ops.channels(ID.uuid), ops.templates(), ops.rules('EDI', { templateStandardId: 0 }),
     ops.documentExample({ channels: ['EDI'] }), ops.trackDocuments({ invoiceNumber: ID.invoiceNo, documentId: ID.shortDoc, channelId: 12345678 }),
-    ops.trackHistory(ID.shortDoc), ops.channelLookup({ channels: ['EDI'], candidates: [ID.digits] }), ops.channelLookupResult(ID.corr), ops.validateInvoice(validBody),
+    ops.trackHistory(ID.shortDoc), ops.channelLookup({ channels: ['EDI'], candidates: [ID.digits] }), ops.channelLookupResult(ID.corr),
+    ops.extendedLookup({ candidates: [{ referenceId: ID.consignment, kivraRecipient: { ssn: ID.digits } }] }), ops.extendedLookupResult(ID.uuid), ops.validateInvoice(validBody),
     ops.sendInvoice(validBody),
   ];
   return { calls, done: Promise.all(done), names: Object.keys(ops) };

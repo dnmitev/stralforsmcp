@@ -150,7 +150,7 @@ export function createClient(o: CreateClientOptions) {
     };
     // a tracking document id is short and alphanumeric, so ID_SEGMENT does not catch it
     // a channel lookup correlation id is vendor-chosen, so it is masked by position, whatever it looks like
-    const clean = p!.split('/').map(hide).join('/').replace(/\/document\/[^/]+\/documentinfohistory$/, '/document/*/documentinfohistory').replace(/\/channellookup\/v1\/lookup\/[^/]+$/, '/channellookup/v1/lookup/*');
+    const clean = p!.split('/').map(hide).join('/').replace(/\/document\/[^/]+\/documentinfohistory$/, '/document/*/documentinfohistory').replace(/\/channellookup\/v1\/lookup\/[^/]+$/, '/channellookup/v1/lookup/*').replace(/\/channellookup\/v1\/extendedlookup\/[^/]+$/, '/channellookup/v1/extendedlookup/*');
     const pathTemplate = q ? `${clean}?${q.split('&').map((kv) => `${hide(kv.split('=')[0]!)}=*`).join('&')}` : clean;
     method = method.toUpperCase();
     const operation = opts.operation ?? `${method} ${pathTemplate}`;

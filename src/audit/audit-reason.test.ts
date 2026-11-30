@@ -12,7 +12,7 @@ const audit = createAudit({ destination: { write: (s) => void lines.push(s) }, n
 const base = { tool: 't', env: 'test', outcome: 'error', durationMs: 0 } as const satisfies AuditInput;
 
 const MEMBERS = [
-  'env', 'role', 'write', 'validate', 'lookup', 'scope',
+  'env', 'role', 'write', 'validate', 'lookup', 'extendedLookup', 'scope',
   'malformed', 'unknown', 'expired', 'revoked',
   'config', 'tls', 'auth', 'forbidden', 'agreement_not_found', 'route_not_found', 'bad_request', 'validation_failed', 'conflict',
   'rate_limited', 'upstream', 'timeout', 'too_large', 'schema', 'write_blocked', 'token_format', 'request_invalid', 'not_dry_run', 'cancelled', 'busy',
@@ -35,8 +35,8 @@ describe('AuditReason closed union', () => {
     type Missing = Exclude<AuditReason, (typeof MEMBERS)[number]>;
     const exhaustive: [Missing] extends [never] ? true : false = true; // compile error when a member is not listed
     expect(exhaustive).toBe(true);
-    expect(MEMBERS).toHaveLength(38);
-    expect(new Set(MEMBERS).size).toBe(38);
+    expect(MEMBERS).toHaveLength(39);
+    expect(new Set(MEMBERS).size).toBe(39);
   });
 
   it('is derived from the client error kinds, not copied (R17)', () => {
@@ -47,7 +47,7 @@ describe('AuditReason closed union', () => {
 
   it('the union is exactly the documented record (no member on either side without the other)', () => {
     const all: Record<AuditReason, true> = {
-      env: true, role: true, write: true, validate: true, lookup: true, scope: true, malformed: true, unknown: true, expired: true, revoked: true,
+      env: true, role: true, write: true, validate: true, lookup: true, extendedLookup: true, scope: true, malformed: true, unknown: true, expired: true, revoked: true,
       config: true, tls: true, auth: true, forbidden: true, agreement_not_found: true, route_not_found: true, bad_request: true,
       validation_failed: true, conflict: true, rate_limited: true, upstream: true, timeout: true, too_large: true, schema: true,
       write_blocked: true, token_format: true, request_invalid: true, not_dry_run: true, cancelled: true, busy: true, write_guard: true, error: true, bad_input: true, not_found: true, invalid_input: true, sent: true, rejected: true, outcome_unknown: true,
