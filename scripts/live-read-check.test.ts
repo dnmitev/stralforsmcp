@@ -424,3 +424,12 @@ describe('10-01: a profile without agreements says so', () => {
     expect(await run(world(canaries()))).toContain('agreements: 2');
   });
 });
+
+describe('10-01: a failed step shows the HTTP status', () => {
+  it('appends status=<n> when the error carries one, nothing else of the response', async () => {
+    const c = canaries();
+    const out = await run(world(c, { channels: async () => { throw new UpstreamError(`HTTP 502: upstream error ${c.msg}`, { profile: 'p1', operation: 'channels', status: 502 }); } }), { channels: [] });
+    expect(line(out, 'list_channels test-a')).toBe('fail upstream list_channels test-a: status=502');
+    expect(out).not.toContain(c.msg);
+  });
+});

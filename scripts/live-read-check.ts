@@ -66,7 +66,8 @@ export async function report({ client, profile, env, clientFingerprint }: Deps, 
     try { out.push(`ok ${name}: ${await f()}`); } catch (e) {
       // a schema miss names the failing schema paths (our own keys and indexes, never a value) so a live run shows what to fix
       const at = e instanceof SchemaError ? ` at ${[...new Set(e.issues.map((i) => i.path || '(root)'))].slice(0, 10).join(', ')}` : e instanceof CountryMismatch ? ` ${e.message}` : ''; // mismatch: vendor channel names only
-      out.push(`fail ${kindOf(e)} ${name}:${at}`);
+      const status = e instanceof StralforsError && e.status !== undefined ? ` status=${e.status}` : ''; // a number only, never the body
+      out.push(`fail ${kindOf(e)} ${name}:${at}${status}`);
     }
   };
 
