@@ -26,6 +26,7 @@
     "src/server/validate-tool.ts",
     "src/stralfors/tracking.ts",
     "src/stralfors/lookup.ts",
+    "src/stralfors/extended-lookup.ts",
     "src/server/rate-limit.ts",
     "src/server/send-tool.ts"
   ],

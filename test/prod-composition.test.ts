@@ -10,8 +10,11 @@ const W = useStartWorld();
 const A = '/rest/outputmanagement/apiomni';
 
 // Literal allowlist of what the fake upstream may ever see in PROD (path without query, method). Not derived from the guard under test.
+const EXT = '/rest/outputmanagement/channellookup/v1/extendedlookup'; // ADR 0033: the only PROD POST, and its GET by uuid
 const ALLOWED = (validate: boolean) => (r: { method: string; url: string }) => {
   const path = r.url.split('?')[0]!;
+  if (r.method === 'POST') return r.url === EXT;
+  if (r.method === 'GET' && /^\/rest\/outputmanagement\/channellookup\/v1\/extendedlookup\/[0-9a-f-]{36}$/i.test(r.url)) return true;
   if (r.method === 'GET') return [`${A}/v2/invoices/channels`, `${A}/v2/invoices/rules`, `${A}/v2/invoices/document`, `${A}/v2/invoices/templates`, `${A}/v2/apiinfo`, `${A}/v1/manage/health`, '/rest/outputmanagement/tracktrace/v1/document/documents'].includes(path) || /^\/rest\/outputmanagement\/tracktrace\/v1\/document\/[A-Za-z0-9]{1,10}\/documentinfohistory$/.test(path);
   return validate && r.method === 'PUT' && path === `${A}/v2/invoices/validate` && r.url.split('?')[1] === 'test=true';
 };
@@ -30,6 +33,8 @@ const ARGS: Record<string, Row[]> = {
     { args: { profile: 'a', extDocumentId: 'ext-1' }, upstream: ['GET', /\/tracktrace\/v1\/document\/documents$/] },
   ],
   search_docs: [{ args: { query: 'channel' }, upstream: null }],
+  // the fake does not answer the extended lookup, so the call ends after its POST; the POST is what this test pins
+  extended_channel_lookup: [{ args: { profile: 'a', candidates: [{ referenceId: 'r1', kivraRecipient: { ssn: 'x' } }] }, upstream: ['POST', /\/channellookup\/v1\/extendedlookup$/] }],
   validate_invoice: [{ args: { profile: 'a', agreement: 'billing', document: { documentHeader: { channelPriority: ['EDI'] }, invoice: {} } }, upstream: ['PUT', /\/v2\/invoices\/validate$/] }],
 };
 
@@ -41,9 +46,9 @@ describe.each([[false], [true]])('PROD, validate flag %s', (validate) => {
     const client = await connect('modern', W.bearer(b.s.port, A1));
     const visible = (await client.listTools()).tools.map((t) => t.name).sort();
 
-    // policy: no write or lookup tool in PROD; the validate tool only with the flag
+    // policy: no write tool and no plain lookup in PROD; the extended lookup (ADR 0033); the validate tool only with the flag
     // the complete list, so a read tool that vanishes from PROD fails here instead of silently dropping its upstream checks below
-    expect(visible).toEqual(['get_example_invoice', 'get_rules', 'list_channels', 'search_docs', 'track_document', ...(validate ? ['validate_invoice'] : []), 'whoami'].sort());
+    expect(visible).toEqual(['extended_channel_lookup', 'get_example_invoice', 'get_rules', 'list_channels', 'search_docs', 'track_document', ...(validate ? ['validate_invoice'] : []), 'whoami'].sort());
     for (const name of visible) expect(ARGS[name], `no call row for visible tool ${name}`).toBeDefined();
 
     const before = W.api.fake.apiRequests.length;
