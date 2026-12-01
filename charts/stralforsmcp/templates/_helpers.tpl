@@ -48,12 +48,15 @@ STRALFORS_ENV STRALFORS_PROFILES STRALFORS_ALLOW_WRITE STRALFORS_PROD_VALIDATE_E
 {{- if has .name $own -}}{{- fail (printf "stralforsmcp: extraVolumeMounts name %s is used by the chart" .name) -}}{{- end -}}
 {{- if hasPrefix "/run/creds" .mountPath -}}{{- fail (printf "stralforsmcp: extraVolumeMounts mountPath %s is under /run/creds, which the chart owns" .mountPath) -}}{{- end -}}
 {{- end -}}
-{{- if eq .Values.stralfors.env "prod" -}}
-{{- if .Values.stralfors.allowWrite -}}{{- fail "stralforsmcp: stralfors.allowWrite is never allowed with env=prod" -}}{{- end -}}
-{{- if .Values.ingress.public.enabled -}}{{- fail "stralforsmcp: public ingress is not allowed with env=prod (ingress.public.enabled)" -}}{{- end -}}
-{{- if not .Values.ingress.internal.enabled -}}{{- fail "stralforsmcp: env=prod requires ingress.internal.enabled=true" -}}{{- end -}}
-{{- if not .Values.ingress.internal.className -}}{{- fail "stralforsmcp: env=prod requires ingress.internal.className (the class the operator exposes only internally)" -}}{{- end -}}
-{{- if compact (default (list) .Values.extraHostnames) -}}{{- fail "stralforsmcp: env=prod does not allow extraHostnames; hostnames come only from the internal ingress" -}}{{- end -}}
+{{- $anyEnv := false -}}
+{{- range .Values.profiles }}{{- if .env }}{{- $anyEnv = true -}}{{- end }}{{- end -}}
+{{- if and $anyEnv (regexMatch "^v?\\d+\\.\\d+\\.\\d+$" (toString .Values.image.tag)) (semverCompare (printf "<%s" (include "stralforsmcp.minMixedAppVersion" .)) .Values.image.tag) -}}{{- fail (printf "stralforsmcp: image.tag %s is older than %s; older images ignore profiles[].env and would send PROD credentials to the TEST host" .Values.image.tag (include "stralforsmcp.minMixedAppVersion" .)) -}}{{- end -}}
+{{- if include "stralforsmcp.anyProd" . -}}
+{{- if .Values.stralfors.allowWrite -}}{{- fail "stralforsmcp: stralfors.allowWrite is never allowed with env=prod or a prod profile" -}}{{- end -}}
+{{- if .Values.ingress.public.enabled -}}{{- fail "stralforsmcp: public ingress is not allowed with env=prod or a prod profile (ingress.public.enabled)" -}}{{- end -}}
+{{- if not .Values.ingress.internal.enabled -}}{{- fail "stralforsmcp: env=prod or a prod profile requires ingress.internal.enabled=true" -}}{{- end -}}
+{{- if not .Values.ingress.internal.className -}}{{- fail "stralforsmcp: env=prod or a prod profile requires ingress.internal.className (the class the operator exposes only internally)" -}}{{- end -}}
+{{- if compact (default (list) .Values.extraHostnames) -}}{{- fail "stralforsmcp: env=prod or a prod profile does not allow extraHostnames; hostnames come only from the internal ingress" -}}{{- end -}}
 {{- end -}}
 {{- end }}
 
@@ -68,3 +71,13 @@ STRALFORS_ENV STRALFORS_PROFILES STRALFORS_ALLOW_WRITE STRALFORS_PROD_VALIDATE_E
 {{- $root := index . 0 -}}
 {{- merge (dict "severity" (index . 1)) (deepCopy ($root.Values.prometheusRule.alertLabels | default dict)) | toJson -}}
 {{- end -}}
+
+{{/* Oldest app version that reads STRALFORS_PROFILE_<ID>_ENV. */}}
+{{- define "stralforsmcp.minMixedAppVersion" -}}0.7.0{{- end }}
+
+{{/* "true" when stralfors.env or any profile env is prod, else empty. */}}
+{{- define "stralforsmcp.anyProd" -}}
+{{- $prod := eq .Values.stralfors.env "prod" -}}
+{{- range .Values.profiles }}{{- if eq (.env | default "") "prod" }}{{- $prod = true -}}{{- end }}{{- end -}}
+{{- if $prod -}}true{{- end -}}
+{{- end }}

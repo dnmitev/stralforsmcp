@@ -563,6 +563,72 @@ describe.skipIf(!helmOk)(helmOk ? 'chart' : 'chart (SKIPPED: helm binary not fou
     });
   });
 
+  describe('mixed TEST and PROD profiles', () => {
+    const mixed = (over: Obj = {}): Obj => {
+      const v = baseValues();
+      v.profiles = [{ id: 'test-a', country: 'XX', secretName: 'example-profile-a' }, { id: 'prod-a', country: 'XX', secretName: 'example-profile-b', env: 'prod' }];
+      return { ...v, ...over };
+    };
+    it('renders <P>_ENV only for profiles that set env', () => {
+      const docs = render(mixed());
+      expect(envVal(docs, `${profilePrefix('prod-a')}_ENV`)).toBe('prod');
+      expect(envMap(docs)[`${profilePrefix('test-a')}_ENV`]).toBeUndefined();
+    });
+    it('renders no profile _ENV name when no profile sets env', () => {
+      expect(Object.keys(envMap(render(full()))).filter((n) => n.startsWith('STRALFORS_PROFILE_') && n.endsWith('_ENV'))).toEqual([]);
+    });
+    it('schema rejects a profile env other than test or prod', () => {
+      for (const env of ['PROD', 'staging']) {
+        const v = baseValues();
+        v.profiles[0].env = env;
+        expect(helmError(v), env).toMatch(/env/);
+      }
+    });
+    it('every prod guard fires for stralfors.env=test with one prod profile', () => {
+      expect(helmError(mixed({ stralfors: { env: 'test', allowWrite: true } }))).toContain('allowWrite is never allowed with env=prod');
+      const pub = mixed();
+      pub.ingress.public = { enabled: true, className: 'example', hosts: [{ host: 'pub.example.invalid', paths: [{ path: '/', pathType: 'Prefix' }] }] };
+      expect(helmError(pub)).toContain('public ingress is not allowed with env=prod');
+      const off = mixed();
+      off.ingress.internal.enabled = false;
+      off.extraHostnames = ['only.example.invalid'];
+      expect(helmError(off)).toContain('ingress.internal.enabled');
+      const cls = mixed();
+      cls.ingress.internal.className = '';
+      expect(helmError(cls)).toContain('ingress.internal.className');
+      expect(helmError(mixed({ extraHostnames: ['x.example.invalid'] }))).toContain('extraHostnames');
+    });
+    it('stralfors.env=prod with only a test profile is still guarded', () => {
+      const v = baseValues();
+      v.profiles[0].env = 'test';
+      v.stralfors = { env: 'prod', allowWrite: true };
+      expect(helmError(v)).toContain('allowWrite is never allowed with env=prod');
+    });
+    it('renders a valid mixed release', () => {
+      expect(helmError(mixed())).toBe('');
+    });
+    describe('minimum image for per-profile env', () => {
+      const withTag = (tag: string, env = true): Obj => {
+        const v = mixed({ image: { tag } });
+        if (!env) delete v.profiles[1].env;
+        return v;
+      };
+      it('refuses a semver tag below 0.7.0', () => {
+        for (const tag of ['0.6.0', 'v0.6.9']) expect(helmError(withTag(tag)), tag).toContain('0.7.0');
+        expect(helmError(withTag('0.6.0'))).toContain('PROD credentials');
+      });
+      it('accepts 0.7.0 and above', () => {
+        for (const tag of ['0.7.0', 'v1.0.0']) expect(helmError(withTag(tag)), tag).toBe('');
+      });
+      it('accepts non-semver tags', () => {
+        for (const tag of ['latest', 'sha-abc1234', '0.0.0-example']) expect(helmError(withTag(tag)), tag).toBe('');
+      });
+      it('does not apply when no profile sets env', () => {
+        expect(helmError(withTag('0.6.0', false))).toBe('');
+      });
+    });
+  });
+
   describe('L5 certReloadS bound', () => {
     const withReload = (n: number) => ({ ...baseValues(), stralfors: { certReloadS: n } });
     it('rejects 2147484 naming the key', () => {

@@ -8,4 +8,9 @@ The chart creates no Secrets. Create these in namespace {{ .Release.Namespace }}
   {{ .Values.otlp.headersSecret.name }}   key: {{ .Values.otlp.headersSecret.key }}
 {{- end }}
 
+Profiles and their env:
+{{- range .Values.profiles }}
+  {{ .id }}   {{ .env | default $.Values.stralfors.env }}
+{{- end }}
+
 Secrets are mounted as volumes (no subPath), so rotated Secrets reach the running pods.

@@ -17,7 +17,7 @@ const TRACE = 'a'.repeat(32);
 
 describe('audit trace_id', () => {
   it('AUDIT_KEYS grows by exactly trace_id, in this order', () => {
-    expect([...AUDIT_KEYS]).toEqual(['ts', 'userId', 'role', 'tool', 'env', 'outcome', 'reason', 'durationMs', 'traceId', 'trace_id']);
+    expect([...AUDIT_KEYS]).toEqual(['ts', 'userId', 'role', 'tool', 'env', 'profile', 'outcome', 'reason', 'durationMs', 'traceId', 'trace_id']);
   });
 
   it('trace_id is written only when the injected source returns a string', () => {
