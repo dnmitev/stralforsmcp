@@ -9,11 +9,11 @@ One of the two Stralfors API deployments. Each has a fixed base URL that no conf
 _Avoid_: stage, mode, NODE_ENV
 
 **Deployment environment** (`STRALFORS_ENV`, `Config.env`, `deploy`, chart `stralfors.env`):
-The server's default environment, fixed at start and reported by `whoami`: the environment of every profile without its own, and the label of anything that has no profile. Never changed by a request. A server whose profiles all use it talks to that one environment only.
+The server's default environment, fixed at start and reported by `whoami`: the environment of every profile without its own, and the label of anything that has no profile. Never changed by a request. A server whose profiles all use it talks to that one environment only; a server with profiles in both is a mixed release (ADR 0034).
 _Avoid_: current env, target, server mode
 
 **Profile environment** (`Profile.env`, `STRALFORS_PROFILE_<ID>_ENV`):
-The environment one credential profile talks to, default the deployment environment. A call runs in the environment of the profile it uses: vendor host, write guard and policy follow it, so one server can hold TEST and PROD profiles. Any `prod` profile forbids writes for the whole server.
+The environment one credential profile talks to, default the deployment environment. A call runs in the environment of the profile it uses: vendor host, write guard and policy follow it, so one server can hold TEST and PROD profiles. Any `prod` profile forbids writes for the whole server and makes the chart treat the release as PROD (ADR 0034).
 _Avoid_: profile mode, per-profile target
 
 **Permitted environments** (`Principal.envs`, `users[].envs`):

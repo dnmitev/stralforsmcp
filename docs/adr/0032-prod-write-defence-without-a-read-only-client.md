@@ -27,3 +27,5 @@ A read-only client was asked for and never provided, and the PROD tokens observe
 ## Consequences
 
 - A PROD credential that leaks outside this server can write. Its protection is the operator's secret handling, not this code.
+
+*Amended 2026-12-01.* On a server holding TEST and PROD profiles (ADR 0034), layers 2 to 6 apply to the PROD profiles per call, and layer 4 widens: writes are refused at start when **any** profile is `prod`, and the chart applies its PROD guards to the whole release. The PROD profiles are governed by this ADR wherever the release runs.

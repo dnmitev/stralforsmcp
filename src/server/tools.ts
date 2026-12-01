@@ -61,7 +61,7 @@ const PLAIN_READ: ToolSpec = { name: 'read', access: 'read' };
 /** The first of `envs` in which `tool` passes the policy for this caller, else undefined. */
 export const reachableEnv = (ctx: Omit<PolicyContext, 'env'>, envs: readonly Env[], tool: ToolSpec = PLAIN_READ): Env | undefined => envs.find((env) => decide({ ...ctx, env, tool }).allow);
 
-export interface Choice { env: Env; args: unknown; /** the caller named a profile it may not use but reaches another served env: an env / role denial reads as an unknown profile */ hide?: boolean }
+export interface Choice { env: Env; args: unknown; /** the configured id when one was chosen or named and known; never caller text (12-02) */ profile?: string; /** the caller named a profile it may not use but reaches another served env: an env / role denial reads as an unknown profile */ hide?: boolean }
 
 /**
  * The one place a call's profile and env are chosen (12-01), before decide; decide, the args the tool gets and every label use this result.
@@ -78,7 +78,7 @@ export function chooseProfile(def: ToolDef, args: unknown, principal: Principal,
     ? deps.profiles.filter((p) => (named === undefined ? decide({ ...ctx, env: p.env, tool: def.spec }).allow : p.id === named))
     : [];
   const one = fits.length === 1 ? fits[0]! : undefined;
-  if (one) return { env: one.env, args: { ...(args as object), profile: one.id }, hide: reached !== undefined };
+  if (one) return { env: one.env, profile: one.id, args: { ...(args as object), profile: one.id }, hide: reached !== undefined };
   // several fit and none was named: decide in an env where the tool is allowed, so the tool itself answers "profile is required"
   return { env: fits[0]?.env ?? reached ?? deps.env, args };
 }
@@ -92,13 +92,13 @@ export async function callTool(def: ToolDef, args: unknown, principal: Principal
   return withSpan(tel.tracer, `mcp.tool ${def.spec.name}`, SpanKind.INTERNAL, { tool: def.spec.name, env: choice.env }, (span) => run(def, choice, principal, deps, visible, span, signal), () => 'error');
 }
 
-async function run(def: ToolDef, { env, args, hide }: Choice, principal: Principal, deps: RegistryDeps, visible?: ToolSpec[], span?: Span, signal?: AbortSignal): Promise<CallToolResult> {
+async function run(def: ToolDef, { env, args, hide, profile }: Choice, principal: Principal, deps: RegistryDeps, visible?: ToolSpec[], span?: Span, signal?: AbortSignal): Promise<CallToolResult> {
   const now = deps.now ?? Date.now;
   const start = now();
   const ctx = { principal, env, allowWrite: deps.allowWrite, prodValidateEnabled: deps.prodValidateEnabled, claims: deps.claims };
   const record = (r: Pick<AuditInput, 'outcome' | 'reason' | 'traceId'>) => {
     const ms = now() - start;
-    deps.audit.record({ principal, tool: def.spec.name, env, durationMs: Math.max(0, Math.round(ms)), ...r });
+    deps.audit.record({ principal, tool: def.spec.name, env, ...(profile === undefined ? {} : { profile }), durationMs: Math.max(0, Math.round(ms)), ...r });
     const tel = deps.telemetry;
     if (!span || !tel) return;
     setSafe(span, { outcome: r.outcome, ...(r.reason === undefined ? {} : { 'error.type': r.reason }) });
@@ -162,8 +162,9 @@ export function registerAll(server: McpServer, principal: Principal, tools: Tool
 function auditInvalid(def: ToolDef, principal: Principal, deps: RegistryDeps): ToolDef['inputSchema'] {
   return onInvalid(def.inputSchema, (v) => {
     // the env of a known named profile, else the default; the value itself is only compared, never recorded
-    const env = deps.profiles?.find((p) => p.id === (Object(v) as { profile?: unknown }).profile)?.env ?? deps.env;
-    deps.audit.record({ principal, tool: def.spec.name, env, outcome: 'error', reason: 'invalid_input', durationMs: 0 });
+    const known = deps.profiles?.find((p) => p.id === (Object(v) as { profile?: unknown }).profile);
+    const env = known?.env ?? deps.env;
+    deps.audit.record({ principal, tool: def.spec.name, env, ...(known ? { profile: known.id } : {}), outcome: 'error', reason: 'invalid_input', durationMs: 0 });
     deps.telemetry?.instruments.toolCalls.add(1, { tool: def.spec.name, outcome: 'error', env });
   });
 }
