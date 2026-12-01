@@ -82,7 +82,9 @@ export const extendedLookupRequest = z.strictObject({
   candidates: z.array(extendedCandidate).min(1).max(1000).refine((cs) => new Set(cs.map((c) => c.referenceId)).size === cs.length, { message: 'referenceIds must be unique' }),
   subCustomers: z.array(z.string().min(1).max(100)).max(100).optional(),
 });
-const extendedStarted = unwrap(z.looseObject({ correlationId: z.uuid() }));
+/** The one correlation-id check: client, tool input and the PROD guard's uuid route must agree. */
+export const correlationIdSchema = z.uuid();
+const extendedStarted = unwrap(z.looseObject({ correlationId: correlationIdSchema }));
 const list = z.array(z.string()).nullish().transform((v) => v ?? []);
 const extendedResult = unwrap(z.looseObject({
   candidates: z.array(z.looseObject({ referenceId: z.string().nullish().transform((v) => v ?? ''), availableInChannels: list, notAvailableInChannels: list })).nullish().transform((v) => v ?? []),
@@ -135,7 +137,7 @@ export function operations(c: Core) {
     },
     /** Reads an extended lookup result. The vendor answers 400 while it is not ready and for an unknown id (SD-041); the caller decides. */
     async extendedLookupResult(correlationId: string) {
-      if (!z.uuid().safeParse(correlationId).success) throw new RequestValidationError('invalid request: correlationId', { fields: ['correlationId'] });
+      if (!correlationIdSchema.safeParse(correlationId).success) throw new RequestValidationError('invalid request: correlationId', { fields: ['correlationId'] });
       return get('extendedLookupResult', `${CL}/extendedlookup/${correlationId}`, extendedResult);
     },
     /** Dry run only: always test=true, there is no way to send test=false from here. */

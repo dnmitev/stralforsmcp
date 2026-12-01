@@ -11,6 +11,7 @@ describe('mapExtended', () => {
       results: [{ referenceId: 'b', available: ['eInvoiceB2C', 'eInvoiceB2B'], notAvailable: [] }, { referenceId: 'a', available: ['Kivra'], notAvailable: ['Billo'] }],
       failedChannels: [],
       unknownChannels: 0,
+      hiddenResults: 0,
     });
   });
   it('a reference id the vendor did not answer is missing, not "available nowhere"', () => {
@@ -35,5 +36,18 @@ describe('mapExtended', () => {
     const out = mapExtended(['a'], ans([], [{ channel: 'Billo', error: 'User configuration is missing for this channel. CANARY' }, { channel: 'eInvoiceB2B', error: 'CANARY boom' }, { channel: 'Kivra', error: '' }]));
     expect(out.failedChannels).toEqual([{ channel: 'Billo', reason: 'not_configured' }, { channel: 'eInvoiceB2B', reason: 'error' }, { channel: 'Kivra', reason: 'error' }]);
     expect(JSON.stringify(out)).not.toContain('CANARY');
+  });
+  it('read mode (no ids): one entry per vendor candidate, vendor order, first answer wins, no missing flag', () => {
+    const out = mapExtended(undefined, ans([{ referenceId: 'b', availableInChannels: ['billo'] }, { referenceId: 'a', notAvailableInChannels: ['Kivra'] }, { referenceId: 'b', availableInChannels: ['Kivra'] }]));
+    expect(out).toEqual({ results: [{ referenceId: 'b', available: ['Billo'], notAvailable: [] }, { referenceId: 'a', available: [], notAvailable: ['Kivra'] }], failedChannels: [], unknownChannels: 0, hiddenResults: 0 });
+  });
+  it('read mode: reference ids with a run of 6+ digits are dropped and counted, never returned', () => {
+    const out = mapExtended(undefined, ans([{ referenceId: 'p-12345', availableInChannels: ['Kivra'] }, { referenceId: 'x199001011234', availableInChannels: ['Kivra'] }, { referenceId: '123456' }]));
+    expect(out.results.map((r) => r.referenceId)).toEqual(['p-12345']);
+    expect(out.hiddenResults).toBe(2);
+    expect(JSON.stringify(out)).not.toMatch(/123456|199001011234/);
+  });
+  it('start mode never hides: the caller sent those ids', () => {
+    expect(mapExtended(['a'], ans([{ referenceId: 'a' }])).hiddenResults).toBe(0);
   });
 });
