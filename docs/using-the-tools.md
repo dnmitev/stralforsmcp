@@ -6,8 +6,8 @@ A practical guide for developers, QA and product managers who talk to the server
 
 | Word | Means | Where it matters |
 |---|---|---|
-| **Environment** | `test` or `prod`. One server runs one environment. | `whoami` shows it. PROD is read-only and dev-only. |
-| **Profile** | One set of vendor credentials (for example Sweden). The profile id is chosen by whoever runs the server. | The `profile` input. **Leave it out when only one profile is configured**: the server uses it. |
+| **Environment** | `test` or `prod`. Each profile talks to one environment; a server may hold TEST and PROD profiles side by side. | `whoami` shows each profile's environment. PROD is read-only and dev-only. |
+| **Profile** | One set of vendor credentials (for example Sweden on TEST). The profile id is chosen by whoever runs the server. | The `profile` input decides the environment of the call. **Leave it out when only one profile fits the tool**: the server uses it. |
 | **Agreement** | A customer contract at the vendor. The server knows it by a **label** the operator chose (`main`, `alt`, ...), never by its raw id. | The `agreement` input of `list_channels` and `validate_invoice`. |
 | **Channel** | A way to deliver a document (`eBrevWeMail`, `EDI`, `eInvoice`, ...). | `get_rules`, `get_example_invoice`, `list_channels`. |
 | **Tracking channel** | The same idea in the Track & Trace API, with its own ids and spellings. | `track_document` results. |
@@ -33,7 +33,7 @@ Three things people trip over:
 
 > Call whoami.
 
-Returns your name, role (`dev`, `qa`, `pm`), allowed environments, the deployment environment, the tools visible to you and the configured profiles (id and country). Use it to learn the profile id. It does not list agreement labels.
+Returns your name, role (`dev`, `qa`, `pm`), allowed environments, the server's default environment, the tools visible to you and the profiles you may use (id, country and environment). Use it to learn the profile id; a profile marked `prod` calls the live vendor. It does not list agreement labels.
 
 ### `list_channels`
 
@@ -157,7 +157,7 @@ Besides tools, the server offers local, read-only extras that work even when the
 
 | Text you see | Cause | What to do |
 |---|---|---|
-| `unknown profile` / `profile is required` | the profile id is not configured, or several exist and none was named | run `whoami`, use an id from `profiles` or leave `profile` out when there is one |
+| `unknown profile` / `profile is required` | the profile id is not configured or not one you may use (a PROD profile without PROD access), or several fit the tool (for example a TEST and a PROD one) and none was named | run `whoami`, use an id from `profiles` or leave `profile` out when only one fits |
 | `unknown agreement` / `agreement is required` | label not configured, or one is needed and none was given | ask the operator for the labels |
 | `not allowed: env` / `role` | your token has no access to this environment, or PROD needs the `dev` role | use TEST or ask for access |
 | `not allowed: write` / `validate` / `lookup` | the tool is disabled here (PROD never writes; PROD validate needs a flag; lookup is TEST only; `send_invoice` also needs the operator's write flag on TEST) | use TEST |
