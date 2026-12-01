@@ -9,7 +9,10 @@ import { bootWorld, errText, ok, type World } from './world.ts';
 const enabled = await integrationEnabled();
 const EXT = '/rest/outputmanagement/channellookup/v1/extendedlookup';
 const PII = { ssn: 'CANARY-EXT-SSN', firstName: 'CANARY-EXT-FIRST', addressLine1: 'CANARY-EXT-ADDR', emailAddress: 'CANARY-EXT-MAIL', phoneNumber: 'CANARY-EXT-PHONE' };
-const NOWHERE = [...Object.values(PII), 'CANARY-EXT-VENDOR', 'CANARY-EXT-NEWCHANNEL', 'CANARY-REF-NOT-ASKED', '40000000-0000-4000-8000-00000000000'];
+const NOWHERE = [...Object.values(PII), 'CANARY-EXT-VENDOR', 'CANARY-EXT-NEWCHANNEL', 'CANARY-REF-NOT-ASKED'];
+const ID = '40000000-0000-4000-8000-00000000000'; // prefix of every stub correlation id: in the result only, never in logs, audit, spans or metrics
+const READY = `${ID}1`;
+const PENDING = `${ID}2`;
 const candidates = (ref: string) => [{ referenceId: ref, kivraRecipient: { ssn: PII.ssn }, einvoiceB2CRecipient: PII }];
 
 describe.skipIf(!enabled)('extended_channel_lookup through the real stack (PROD)', () => {
@@ -37,6 +40,9 @@ describe.skipIf(!enabled)('extended_channel_lookup through the real stack (PROD)
     const r = await w.call('extended_channel_lookup', { profile: 'a', candidates: [...candidates('CANARY-REF-READY'), { referenceId: 'CANARY-REF-SECOND', billoRecipient: { ssn: PII.ssn } }] });
     expect(ok(r)).toMatchObject({
       profile: 'a',
+      status: 'ready',
+      correlationId: READY,
+      hiddenResults: 0,
       results: [{ referenceId: 'CANARY-REF-READY', available: ['Kivra'], notAvailable: ['eInvoiceB2C'] }, { referenceId: 'CANARY-REF-SECOND', available: [], notAvailable: [], missing: true }],
       failedChannels: [{ channel: 'Billo', reason: 'not_configured' }, { channel: 'eInvoiceB2B', reason: 'error' }],
       unknownChannels: 1,
@@ -49,7 +55,20 @@ describe.skipIf(!enabled)('extended_channel_lookup through the real stack (PROD)
     const result = JSON.stringify(r);
     for (const v of NOWHERE) expect(result, v).not.toContain(v);
     const all = await sinks();
-    for (const v of [...NOWHERE, 'CANARY-REF-READY', 'CANARY-REF-SECOND']) expect(all, v).not.toContain(v);
+    for (const v of [...NOWHERE, ID, 'CANARY-REF-READY', 'CANARY-REF-SECOND']) expect(all, v).not.toContain(v);
+  });
+
+  it('read mode: only GETs the given id (upper case passes the PROD guard), never POSTs', async () => {
+    const r = await w.call('extended_channel_lookup', { profile: 'a', correlationId: READY.toUpperCase() });
+    expect(ok(r)).toMatchObject({ profile: 'a', status: 'ready', correlationId: READY.toUpperCase(), failedChannels: [{ channel: 'Billo', reason: 'not_configured' }, { channel: 'eInvoiceB2B', reason: 'error' }] });
+    const calls = await seen();
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+    expect(calls.every((c) => c.method === 'GET' && c.url.toLowerCase() === `${EXT}/${READY}`)).toBe(true);
+    const all = await sinks();
+    for (const v of [...NOWHERE, ID, ID.toUpperCase()]) expect(all, v).not.toContain(v);
+    // read mode returns every vendor candidate (no input ids to filter by), so a reference id the vendor sent is shown here by design (ADR 0033 amendment)
+    expect((ok(r) as { results: { referenceId: string }[] }).results.map((x) => x.referenceId)).toContain('CANARY-REF-NOT-ASKED');
+    for (const v of NOWHERE.filter((x) => x !== 'CANARY-REF-NOT-ASKED')) expect(JSON.stringify(r), v).not.toContain(v);
   });
 
   it('a vendor refusal of the POST is a kind-only tool error and nothing is polled', async () => {
@@ -60,11 +79,15 @@ describe.skipIf(!enabled)('extended_channel_lookup through the real stack (PROD)
     for (const v of [...NOWHERE, 'CANARY-REF-REFUSED']) expect(all, v).not.toContain(v);
   });
 
-  it('a lookup that stays at 400 ends after about 20 s with the fixed text, one POST only', async () => {
+  it('a lookup that stays at 400 answers running with its id after about 20 s, one POST only; reading it again never POSTs', async () => {
     const r = await w.call('extended_channel_lookup', { profile: 'a', candidates: candidates('CANARY-REF-PENDING') });
-    expect(errText(r)).toBe('lookup still running; try again');
+    expect(ok(r)).toMatchObject({ status: 'running', correlationId: PENDING, results: [], failedChannels: [] });
     expect((await seen()).filter((c) => c.method === 'POST')).toHaveLength(1);
-    const all = (await sinks()) + JSON.stringify(r);
-    for (const v of [...NOWHERE, 'CANARY-REF-PENDING']) expect(all, v).not.toContain(v);
-  }, 60_000);
+    const again = await w.call('extended_channel_lookup', { profile: 'a', correlationId: PENDING });
+    expect(ok(again)).toMatchObject({ status: 'running', correlationId: PENDING });
+    expect((await seen()).filter((c) => c.method === 'POST')).toHaveLength(1);
+    const all = await sinks();
+    for (const v of [...NOWHERE, ID, 'CANARY-REF-PENDING']) expect(all, v).not.toContain(v);
+    for (const v of [...NOWHERE, 'CANARY-REF-PENDING']) expect(JSON.stringify(r) + JSON.stringify(again), v).not.toContain(v);
+  }, 90_000);
 });

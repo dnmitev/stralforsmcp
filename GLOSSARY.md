@@ -192,7 +192,7 @@ The per-channel identification of one extended-lookup candidate: a personal numb
 _Avoid_: candidate (for the whole object), payload
 
 **Correlation id** (lookup):
-The vendor's handle for one started channel lookup, used only to read its answer. Never returned to the caller.
+The vendor's handle for one started channel lookup (plain or extended), used to read its answer. The plain lookup keeps it inside the call. The extended lookup returns it in every answer so the caller can read the same lookup again instead of starting a new one; it is never logged, audited or traced.
 _Avoid_: consignment id, lookup id
 
 ## Responses and errors

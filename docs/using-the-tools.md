@@ -86,6 +86,10 @@ Input: **exactly one** of `invoiceNumber`, `extDocumentId`, `documentId`; option
 
 > On PROD, call extended_channel_lookup with candidates [{ referenceId: "first", kivraRecipient: { ssn: "<number 1>" } }, { referenceId: "company", einvoiceB2BRecipient: { lookupId: "<id>", format: "INVOICE", iso6523Code: "<scheme>" } }]. Show me the results per referenceId and any failedChannels.
 
+> Read the extended lookup <correlationId> again.
+
+Two modes, give exactly one: `candidates` starts a lookup, `correlationId` reads one again (also one started elsewhere on the same vendor client) and never starts a new one. Every answer has `status` and `correlationId`; keep the id if you may want the answer again.
+
 Input: 1 to 1000 `candidates`, each with a unique `referenceId` and at least one recipient object. The `referenceId` comes back in the answer, so make it a label (`first`, `customer-a`), never a personal or organisation number: a run of 6 or more digits is refused. Recipient objects use the vendor's field names; eInvoice B2C also accepts name, address and contact fields.
 
 | Result | Meaning |
@@ -96,6 +100,9 @@ Input: 1 to 1000 `candidates`, each with a unique `referenceId` and at least one
 | `failedChannels`, reason `not_configured` | the channel is not set up for this client; it is reported for no candidate |
 | `failedChannels`, reason `error` | the vendor reported another problem for that channel |
 | `unknownChannels: n` | the vendor named `n` channels this server does not know; they are left out. Report it |
+
+| `status: running` | not finished within about 20 s: call again with the `correlationId`. An unknown or expired id answers the same; if it stays `running` for about a minute, start a new lookup |
+| `hiddenResults: n` | read mode only: `n` reference ids had 6 or more digits in a row and are not shown |
 
 A candidate is only answered for the channels you gave recipient data for. Unlike `channel_lookup` (TEST, matches only), this answers yes and no explicitly per channel.
 
@@ -162,7 +169,7 @@ Besides tools, the server offers local, read-only extras that work even when the
 | `tool failed: rate_limited` / `timeout` / `upstream` | the vendor is slow or busy | retry later |
 | `tool failed: schema` | the vendor answered in a shape we do not know | report it: the API may have changed |
 | `tool output too large; narrow the request` | the answer exceeded the output cap | filter or page (`requiredOnly`, `pathPrefix`, `limit`) |
-| `lookup still running; try again` | the vendor did not finish a lookup within about 20 s | call again; each call is a new lookup |
+| `lookup still running; try again` | `channel_lookup` did not finish within about 20 s, or the vendor did not accept an extended lookup start in that time (no id yet) | call again; each such call is a new lookup |
 | `exactly one of invoiceNumber, extDocumentId or documentId is required` | `track_document` got none or several keys | give one |
 
 Error texts never contain your input, ids or the vendor's own words.

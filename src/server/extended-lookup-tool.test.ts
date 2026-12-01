@@ -55,6 +55,24 @@ describe('tool definition', () => {
     expect(ok({ candidates: [{ referenceId: '199001011234', kivraRecipient: {} }] })).toBe(false);
     expect(ok({ candidates: [{ referenceId: 'a', kivraRecipient: {} }, { referenceId: 'a', kivraRecipient: {} }] })).toBe(false);
   });
+  it('input: exactly one mode; correlationId is the client uuid (upper case too); subCustomers only when starting', () => {
+    const ok = (a: unknown) => t.inputSchema.safeParse(a).success;
+    expect(ok({ correlationId: CORR })).toBe(true);
+    expect(ok({ correlationId: CORR.toUpperCase(), profile: 'p' })).toBe(true);
+    expect(ok({})).toBe(false);
+    expect(ok({ profile: 'p' })).toBe(false);
+    expect(ok({ ...ARGS, correlationId: CORR })).toBe(false);
+    expect(ok({ correlationId: 'not-a-uuid' })).toBe(false);
+    expect(ok({ correlationId: `${CORR}/x` })).toBe(false);
+    expect(ok({ correlationId: CORR, subCustomers: ['s'] })).toBe(false);
+    expect(ok({ ...ARGS, subCustomers: ['s'] })).toBe(true);
+    expect(ok({ correlationId: CORR, extra: 1 })).toBe(false);
+  });
+  it('description explains both modes, the id and what running means', () => {
+    expect(t.description).toMatch(/correlationId/);
+    expect(t.description).toMatch(/running/);
+    expect(t.description).toMatch(/unknown or expired/);
+  });
 });
 
 describe('run', () => {
@@ -65,6 +83,9 @@ describe('run', () => {
     const out = await createExtendedChannelLookup(deps(f, c)).run({ ...ARGS, profile: 'p' }, ctx);
     expect(out).toMatchObject({
       profile: 'p',
+      status: 'ready',
+      correlationId: CORR,
+      hiddenResults: 0,
       results: [{ referenceId: REF, available: ['Kivra'], notAvailable: ['eInvoiceB2C'] }, { referenceId: 'CANARY-REF-b', available: [], notAvailable: [], missing: true }],
       failedChannels: [{ channel: 'eInvoiceB2B', reason: 'error' }],
       unknownChannels: 0,
@@ -74,25 +95,59 @@ describe('run', () => {
     expect(c.now() - t0).toBe(2000);
     expect(new Date(out.checkedAt).toISOString()).toBe(out.checkedAt);
     const text = JSON.stringify(out);
-    for (const v of [...RECIPIENT_CANARIES, CORR, 'CANARY-VENDOR-TEXT']) expect(text).not.toContain(v);
+    for (const v of [...RECIPIENT_CANARIES, 'CANARY-VENDOR-TEXT']) expect(text).not.toContain(v);
   });
-  it('gives up after 20 s with the fixed text, one POST, no id', async () => {
+  it('still pending after 20 s: an answer with status running and the id, one POST, empty lists', async () => {
     const f = fakeClient({ results: [notReady] });
     const c = clock();
-    const e = await rejection(createExtendedChannelLookup(deps(f, c)).run(ARGS, ctx));
-    expect(e).toBeInstanceOf(ToolInputError);
-    expect((e as Error).message).toBe(STILL_RUNNING);
+    const out = await createExtendedChannelLookup(deps(f, c)).run({ ...ARGS, profile: 'p' }, ctx);
+    expect(out).toEqual({ profile: 'p', status: 'running', correlationId: CORR, results: [], failedChannels: [], unknownChannels: 0, hiddenResults: 0, checkedAt: new Date(c.now()).toISOString() });
     expect(f.calls.polled).toHaveLength(20);
     expect(f.calls.started).toHaveLength(1);
     expect(c.sleeps.every((ms) => ms === 1000)).toBe(true);
-    expect(String(e) + JSON.stringify(e)).not.toContain(CORR);
   });
   it('the budget includes the POST and never sleeps past it', async () => {
     const c = clock();
     const f = fakeClient({ started: () => { c.advance(19_500); return { correlationId: CORR }; }, results: [notReady] });
-    expect(((await rejection(createExtendedChannelLookup(deps(f, c)).run(ARGS, ctx))) as Error).message).toBe(STILL_RUNNING);
+    expect(await createExtendedChannelLookup(deps(f, c)).run(ARGS, ctx)).toMatchObject({ status: 'running', correlationId: CORR });
     expect(f.calls.polled).toHaveLength(1);
     expect(c.sleeps).toEqual([500]);
+  });
+  it('read mode: never POSTs, reads the given id, returns vendor candidates in vendor order and hides digit runs', async () => {
+    const f = fakeClient({ results: [notReady, () => ({ candidates: [{ referenceId: 'z', availableInChannels: ['Billo'], notAvailableInChannels: [] }, { referenceId: '199001011234', availableInChannels: ['Kivra'], notAvailableInChannels: [] }], channelErrors: [] })] });
+    const c = clock();
+    const out = await createExtendedChannelLookup(deps(f, c)).run({ correlationId: CORR.toUpperCase() }, ctx);
+    expect(f.calls.started).toEqual([]);
+    expect(f.calls.polled).toEqual([CORR.toUpperCase(), CORR.toUpperCase()]);
+    expect(out).toMatchObject({ profile: 'p', status: 'ready', correlationId: CORR.toUpperCase(), results: [{ referenceId: 'z', available: ['Billo'], notAvailable: [] }], hiddenResults: 1 });
+    expect(JSON.stringify(out)).not.toContain('199001011234');
+  });
+  it('read mode: a lookup that stays at 400 (pending, unknown or expired) answers running with the same id, never POSTs', async () => {
+    const f = fakeClient({ results: [notReady] });
+    const out = await createExtendedChannelLookup(deps(f)).run({ correlationId: CORR }, ctx);
+    expect(out).toMatchObject({ status: 'running', correlationId: CORR, results: [] });
+    expect(f.calls.started).toEqual([]);
+  });
+  it('subCustomers go to the POST only when given', async () => {
+    const f = fakeClient({ results: [answer()] });
+    await createExtendedChannelLookup(deps(f)).run({ ...ARGS, subCustomers: ['s1'], profile: 'p' }, ctx);
+    expect(f.calls.started).toEqual([{ ...ARGS, subCustomers: ['s1'] }]);
+  });
+  it('a POST that does not finish within the budget: the fixed error, there is no id to give back', async () => {
+    let fire: () => void = () => undefined;
+    const client = {
+      extendedLookup: async () => {
+        const signal = currentSignal()!;
+        queueMicrotask(() => fire());
+        await new Promise<void>((r) => (signal.aborted ? r() : signal.addEventListener('abort', () => r())));
+        throw new CancelledError('request cancelled by the caller');
+      },
+      extendedLookupResult: async () => { throw new Error('never polled'); },
+    };
+    const t = createExtendedChannelLookup({ clients: new Map([['p', client as never]]), timer: (f) => { fire = f; return () => undefined; } });
+    const e = await rejection(t.run(ARGS, ctx));
+    expect(e).toBeInstanceOf(ToolInputError);
+    expect((e as Error).message).toBe(STILL_RUNNING);
   });
   it('any other poll error ends the call unchanged', async () => {
     const boom = new UpstreamError('upstream', { status: 500, operation: 'extendedLookupResult' });
@@ -120,7 +175,17 @@ describe('run', () => {
       },
     };
     const t = createExtendedChannelLookup({ clients: new Map([['p', client as never]]), timer: (f) => { fire = f; return () => undefined; } });
-    expect(((await rejection(t.run(ARGS, ctx))) as Error).message).toBe(STILL_RUNNING);
+    expect(await t.run(ARGS, ctx)).toMatchObject({ status: 'running', correlationId: CORR });
+  });
+  it('a caller cancel is not a timeout: it propagates', async () => {
+    const ac = new AbortController();
+    const client = {
+      extendedLookup: async () => ({ correlationId: CORR }),
+      extendedLookupResult: async () => { ac.abort(); throw new CancelledError('request cancelled by the caller'); },
+    };
+    const t = createExtendedChannelLookup({ clients: new Map([['p', client as never]]) });
+    const { withSignal } = await import('../stralfors/abort.ts');
+    expect(await rejection(withSignal(ac.signal, () => t.run(ARGS, ctx)))).toBeInstanceOf(CancelledError);
   });
 });
 
@@ -157,16 +222,30 @@ describe.each(ERAS)('through the registry and the SDK (%s)', (era) => {
       const r = await call(c);
       const sinks = s.text() + dump(m.spans()) + (await m.text());
       for (const v of [...RECIPIENT_CANARIES, REF, 'CANARY-REF-b', CORR, 'CANARY-VENDOR-TEXT']) expect(sinks, v).not.toContain(v);
-      for (const v of [...RECIPIENT_CANARIES, CORR, 'CANARY-VENDOR-TEXT']) expect(JSON.stringify(r), v).not.toContain(v);
+      for (const v of [...RECIPIENT_CANARIES, 'CANARY-VENDOR-TEXT']) expect(JSON.stringify(r), v).not.toContain(v);
       expect(s.lines().every((l) => Object.keys(l).every((k) => !/arg|candidate|reference/i.test(k)))).toBe(true);
     }
   });
-  it('a lookup that outlives the budget is audited as timeout', async () => {
+  it('read mode through the SDK: no POST; the id is in the result and nowhere else', async () => {
+    const { c, f, s, m } = await setup('prod', 'dev', { results: [answer()] });
+    const r = await call(c, { correlationId: CORR });
+    expect(r.isError).toBeFalsy();
+    expect(r.structuredContent).toMatchObject({ status: 'ready', correlationId: CORR });
+    expect(f.calls.started).toHaveLength(0);
+    expect(s.text() + dump(m.spans()) + (await m.text())).not.toContain(CORR);
+  });
+  it('both modes at once is refused before the client is reached', async () => {
+    const { c, f } = await setup('prod');
+    expect((await call(c, { ...ARGS, correlationId: CORR })).isError).toBe(true);
+    expect(f.calls.started.length + f.calls.polled.length).toBe(0);
+  });
+  it('a pending lookup is a successful call, audited allowed', async () => {
     const f = fakeClient({ results: [notReady] });
     const s = sink();
     const tool = createExtendedChannelLookup({ clients: new Map([['p', f.client]]), ...clock() });
     const r = await callTool(tool as never, ARGS, principal('dev', ['prod']), { env: 'prod', allowWrite: false, prodValidateEnabled: false, audit: s.audit });
-    expect(r).toMatchObject({ isError: true, content: [{ text: STILL_RUNNING }] });
-    expect(s.lines()[0]).toMatchObject({ outcome: 'error', reason: 'timeout' });
+    expect(r.isError).toBeFalsy();
+    expect(s.lines()[0]).toMatchObject({ outcome: 'allowed' });
+    expect(s.text()).not.toContain(CORR);
   });
 });
