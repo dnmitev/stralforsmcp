@@ -194,8 +194,9 @@ export async function start(env: Record<string, string | undefined>, deps: Start
   try {
     // a counter of its own (not stralfors.requests, whose error ratio it would dilute), at 0 from the start so the alert sees the first block
     telemetry.instruments.writeBlocked.add(0);
-    for (const id of Object.keys(config.profiles)) {
-      clients.set(id, make({ config, profileId: id, logger, now, instrument: upstreamInstrument(telemetry), onBlocked: (e) => { telemetry.instruments.writeBlocked.add(1); audit.record({ ...fromBlocked(e), principal: currentPrincipal(), env: deploy }); }, onCredentialReload: (r) => telemetry.instruments.credentialReloads.add(1, { outcome: r.ok ? 'ok' : 'failed' }), upstreamLimit }));
+    for (const { id, env: profileEnv } of Object.values(config.profiles)) {
+      logger.info({ profile: id, env: profileEnv }, 'profile.env'); // which env each profile serves (12-01): id and env only
+      clients.set(id, make({ config, profileId: id, logger, now, instrument: upstreamInstrument(telemetry), onBlocked: (e) => { telemetry.instruments.writeBlocked.add(1); audit.record({ ...fromBlocked(e), principal: currentPrincipal(), env: profileEnv }); }, onCredentialReload: (r) => telemetry.instruments.credentialReloads.add(1, { outcome: r.ok ? 'ok' : 'failed' }), upstreamLimit }));
     }
     if (allowWrite) {
       // write tools are listed only when a profile's real token holds the write scope (R-35): fetch each token once now, not on a request path
@@ -203,18 +204,18 @@ export async function start(env: Record<string, string | undefined>, deps: Start
     }
     // a request holds scope s when any profile's last fetched token holds it; send_invoice re-checks the chosen profile (ADR 0028). Cached claims only, never a fetch.
     const claimsFor = () => ({ hasScope: (s: string) => [...clients.values()].some((c) => c.token.peek()?.hasScope(s) ?? false) });
-    const profiles = Object.values(config.profiles).map((p) => ({ id: p.id, country: p.country }));
+    const profiles = Object.values(config.profiles).map((p) => ({ id: p.id, country: p.country, env: p.env }));
     const cache = createRulesCache({ ttlMs: rulesCacheS * 1000, now });
     const { docs, warnings } = await loadKnowledge({ publicDir: deps.knowledgePublicDir ? resolve(deps.knowledgePublicDir) : PUBLIC_DIR, overlayDirs: overlayDirs(env.KNOWLEDGE_DIRS).map((d) => resolve(d)) });
     const skipped = warnings.filter((w) => w.source === 'public').map((w) => w.text); // public file names are safe to log; private ones are counted only
     logger[warnings.length ? 'warn' : 'debug']({}, `knowledge loaded: ${docs.length} docs, ${warnings.length} warnings${skipped.length ? ` (${skipped.join('; ')})` : ''}`); // silent unless a doc was skipped; the logger drops unlisted keys, so everything is in the message
-    const tools = [createWhoami(profiles), createListChannels({ clients, config }), createGetRules({ clients, cache }), createGetExampleInvoice({ clients }), createValidateInvoice({ clients, config, cache }), createSendInvoice({ clients, config }), createTrackDocument({ clients, now }), createChannelLookup({ clients }), createExtendedChannelLookup({ clients }), createSearchDocs({ index: createIndex(docs) })];
+    const tools = [createWhoami(profiles, deploy), createListChannels({ clients, config }), createGetRules({ clients, cache }), createGetExampleInvoice({ clients }), createValidateInvoice({ clients, config, cache }), createSendInvoice({ clients, config }), createTrackDocument({ clients, now }), createChannelLookup({ clients }), createExtendedChannelLookup({ clients }), createSearchDocs({ index: createIndex(docs) })];
     const limiter = createRateLimiter({ perMinute, burst, now: deps.monotonic ?? (() => performance.now()) });
     metricsListening = await new Promise<number>((resolve, reject) => {
       metrics.once('error', () => reject(new ConfigError('metrics listener failed (port in use or not permitted; see MCP_METRICS_PORT)'))); // the OS error carries the address: not forwarded
       metrics.listen(metricsPort, metricsHost, () => resolve((metrics.address() as { port: number }).port));
     });
-    srv = createHttpServer({ store, audit, telemetry, monotonic: deps.monotonic, env: deploy, hosts, origins, maxBodyBytes, drainMs, readyDelayMs, timer: deps.timer, now, limiter, factory: buildMcp({ env: deploy, allowWrite, prodValidateEnabled: config.prodValidateEnabled, audit, tools, now, telemetry, maxOutputBytes, knowledge: { docs }, claimsFor }) });
+    srv = createHttpServer({ store, audit, telemetry, monotonic: deps.monotonic, env: deploy, hosts, origins, maxBodyBytes, drainMs, readyDelayMs, timer: deps.timer, now, limiter, factory: buildMcp({ env: deploy, envs: config.envs, profiles: profiles.map(({ id, env }) => ({ id, env })), allowWrite, prodValidateEnabled: config.prodValidateEnabled, audit, tools, now, telemetry, maxOutputBytes, knowledge: { docs }, claimsFor }) });
     listening = await srv.listen(port, env.MCP_LISTEN_HOST ?? '0.0.0.0').catch(() => { // the OS error carries the address: not forwarded
       throw new ConfigError('HTTP listener failed (port in use or not permitted; see MCP_PORT)');
     });
@@ -233,6 +234,7 @@ export async function start(env: Record<string, string | undefined>, deps: Start
   if (heartbeatS > 0) {
     const last = new Map<string, boolean>();
     let state: 0 | 1 | undefined;
+    const byEnv = new Map<Env, 0 | 1>();
     let busy = false; // one round at a time: a slow earlier round must not overwrite a newer result or log a stale recovery
     const probe = async () => {
       if (busy || closing) return;
@@ -243,6 +245,8 @@ export async function start(env: Record<string, string | undefined>, deps: Start
         await Promise.all([...clients].map(async ([id, c]) => void last.set(id, await Promise.resolve().then(() => c.healthV1()).then((h) => h.status === 'UP', (e: unknown) => (e instanceof BusyError ? (last.get(id) ?? true) : false)))));
         if (closing) return; // a round that finishes during shutdown must not publish or log
         const next = [...last.values()].every(Boolean) ? 1 : 0;
+        // one stralfors_up series per served env, each from that env's profiles only (12-01)
+        for (const e of config.envs) byEnv.set(e, Object.values(config.profiles).every((p) => p.env !== e || last.get(p.id)) ? 1 : 0);
         if (next !== state) {
           if (next) logger.info({}, 'upstream.up');
           else logger.warn({}, 'upstream.down');
@@ -252,7 +256,7 @@ export async function start(env: Record<string, string | undefined>, deps: Start
         busy = false;
       }
     };
-    telemetry.instruments.observeUp(() => state);
+    for (const e of config.envs) telemetry.instruments.observeUp(() => byEnv.get(e), e);
     beat = setInterval(() => void probe(), heartbeatS * 1000);
     beat.unref();
   }

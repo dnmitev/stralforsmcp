@@ -92,6 +92,7 @@ Per profile, with `<ID>` the upper-cased profile id (`-` becomes `_`, so `test-a
 | `STRALFORS_PROFILE_<ID>_KEY_FILE` | yes | private key (PEM) |
 | `STRALFORS_PROFILE_<ID>_KEY_PASSPHRASE_FILE` | no | file holding the key passphrase |
 | `STRALFORS_PROFILE_<ID>_ACTION_IDS` | no | comma-separated agreement ids, optionally labelled: `label:uuid,uuid` |
+| `STRALFORS_PROFILE_<ID>_ENV` | no | `test` or `prod`, default `STRALFORS_ENV`; the profile's vendor host, write guard and policy follow it, so one server can hold TEST and PROD profiles. Any `prod` profile forbids `STRALFORS_ALLOW_WRITE=true`; only devs with `prod` in their token reach a PROD profile |
 
 One profile per country and API user: a second country (for example Norway) is a second profile id in `STRALFORS_PROFILES` (`se,no`) with its own `STRALFORS_PROFILE_NO_*` variables and `STRALFORS_PROFILE_NO_COUNTRY=NO`. No code change is needed; the tools take a `profile` argument, and `whoami` lists the profiles a caller can use.
 

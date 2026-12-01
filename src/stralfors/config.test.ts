@@ -219,3 +219,57 @@ describe('R1 configuration loading', () => {
     expect('passphrase' in without.files).toBe(false);
   });
 });
+
+// 12-01: one process, TEST and PROD profiles side by side
+describe('per-profile env (12-01)', () => {
+  const mixed = (extra: Record<string, string | undefined> = {}) => {
+    const t = makeEnv(pki, { id: 'se' });
+    const p = makeEnv(pki, { id: 'se-prod' });
+    return { ...t.env, ...p.env, STRALFORS_PROFILES: 'se,se-prod', STRALFORS_PROFILE_SE_PROD_ENV: 'prod', ...extra };
+  };
+
+  it('a profile without its own ENV takes STRALFORS_ENV; a config without any is unchanged', () => {
+    const { env } = two();
+    const c = loadConfig(env);
+    expect(Object.values(c.profiles).map((p) => [p.env, p.baseUrl])).toEqual([['test', 'https://test.api.stralfors.com'], ['test', 'https://test.api.stralfors.com']]);
+    expect(c.envs).toEqual(['test']);
+    const prod = loadConfig({ ...env, STRALFORS_ENV: 'prod' });
+    expect(Object.values(prod.profiles).map((p) => [p.env, p.baseUrl])).toEqual([['prod', 'https://api.stralfors.com'], ['prod', 'https://api.stralfors.com']]);
+    expect(prod.envs).toEqual(['prod']);
+  });
+
+  it('each profile carries its env and base url; the default env stays on the config and comes first in envs', () => {
+    const c = loadConfig(mixed());
+    expect([c.env, c.baseUrl]).toEqual(['test', 'https://test.api.stralfors.com']);
+    expect([c.profiles['se']!.env, c.profiles['se']!.baseUrl]).toEqual(['test', 'https://test.api.stralfors.com']);
+    expect([c.profiles['se-prod']!.env, c.profiles['se-prod']!.baseUrl]).toEqual(['prod', 'https://api.stralfors.com']);
+    expect(c.envs).toEqual(['test', 'prod']);
+    expect(Object.keys(c.profiles['se-prod']!)).toEqual(expect.arrayContaining(['env', 'baseUrl']));
+    const flipped = loadConfig(mixed({ STRALFORS_ENV: 'prod', STRALFORS_PROFILE_SE_ENV: 'test', STRALFORS_PROFILE_SE_PROD_ENV: undefined }));
+    expect(flipped.envs).toEqual(['prod', 'test']);
+    expect(flipped.profiles['se']!.env).toBe('test');
+    expect(flipped.profiles['se-prod']!.env).toBe('prod');
+  });
+
+  it('envs lists only the envs some profile uses', () => {
+    const c = loadConfig(mixed({ STRALFORS_PROFILE_SE_ENV: 'prod' }));
+    expect(c.env).toBe('test');
+    expect(c.envs).toEqual(['prod']);
+  });
+
+  it.each(['staging', 'TEST', 'Prod', '', ' test'])('a per-profile ENV of %j is refused, naming the variable only', (v) => {
+    const e = throwsConfig(() => loadConfig(mixed({ STRALFORS_PROFILE_SE_PROD_ENV: v })));
+    expect(e.message).toBe('STRALFORS_PROFILE_SE_PROD_ENV must be test or prod');
+  });
+
+  it('write is refused when any profile is prod', () => {
+    const e = throwsConfig(() => loadConfig(mixed({ STRALFORS_ALLOW_WRITE: 'true' })));
+    expect(e.message).toContain('write is never allowed in prod');
+    expect(loadConfig(mixed({ STRALFORS_ALLOW_WRITE: 'true', STRALFORS_PROFILE_SE_PROD_ENV: 'test' })).allowWrite).toBe(true);
+  });
+
+  it('STRALFORS_ENV=prod still refuses write, even when every profile is overridden to test', () => {
+    const e = throwsConfig(() => loadConfig(mixed({ STRALFORS_ENV: 'prod', STRALFORS_ALLOW_WRITE: 'true', STRALFORS_PROFILE_SE_ENV: 'test', STRALFORS_PROFILE_SE_PROD_ENV: 'test' })));
+    expect(e.message).toContain('write is never allowed in prod');
+  });
+});

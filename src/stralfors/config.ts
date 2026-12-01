@@ -2,8 +2,12 @@ import { readFileSync } from 'node:fs';
 import { inspect } from 'node:util';
 import { ConfigError } from './errors.ts';
 
+export type Env = 'test' | 'prod';
 export interface Profile {
   id: string;
+  /** STRALFORS_PROFILE_<ID>_ENV, default STRALFORS_ENV: decides the base URL, the client write guard and the policy of every call on this profile */
+  env: Env;
+  baseUrl: string;
   country: string;
   agreements: { label?: string; id: string }[];
   clientId: string;
@@ -15,8 +19,12 @@ export interface Profile {
   files: { cert: string; key: string; passphrase?: string };
 }
 export interface Config {
-  env: 'test' | 'prod';
+  /** STRALFORS_ENV: the default env of a profile and the label of anything that has no profile */
+  env: Env;
+  /** the base URL of the default env */
   baseUrl: string;
+  /** the distinct envs of the profiles, the default env first when a profile uses it */
+  envs: Env[];
   allowWrite: boolean;
   prodValidateEnabled: boolean;
   timeoutMs: number;
@@ -104,8 +112,11 @@ export function loadConfig(
     }
     const files: Profile['files'] = { cert: need(`${P}_CERT_FILE`), key: need(`${P}_KEY_FILE`) };
     if (vars[`${P}_KEY_PASSPHRASE_FILE`]) files.passphrase = need(`${P}_KEY_PASSPHRASE_FILE`);
+    const envName = `${P}_ENV`;
+    const env = vars[envName] ?? mode;
+    if (env !== 'test' && env !== 'prod') throw new ConfigError(`${envName} must be test or prod`);
     const profile: Profile = {
-      files, id, country: need(`${P}_COUNTRY`), agreements,
+      files, id, env, baseUrl: BASE[env], country: need(`${P}_COUNTRY`), agreements,
       clientId: file(`${P}_CLIENT_ID_FILE`), clientSecret: file(`${P}_CLIENT_SECRET_FILE`),
       cert: file(`${P}_CERT_FILE`), key: file(`${P}_KEY_FILE`),
     };
@@ -113,8 +124,13 @@ export function loadConfig(
     profiles[id] = opaque(profile, `Profile(${id})`, ['files', 'clientId', 'clientSecret', 'cert', 'key', 'passphrase'].filter((k) => k in profile));
   }
 
+  const used = new Set(Object.values(profiles).map((p) => p.env));
+  // one process may hold TEST and PROD profiles (12-01); a PROD profile in it still forbids writes for all (ADR 0032)
+  if (allowWrite && used.has('prod')) throw new ConfigError('write is never allowed in prod (STRALFORS_ALLOW_WRITE)');
+  const envs = ([mode, mode === 'test' ? 'prod' : 'test'] as const).filter((e) => used.has(e));
+
   return opaque({
-    env: mode, baseUrl: BASE[mode], allowWrite, prodValidateEnabled: bool('STRALFORS_PROD_VALIDATE_ENABLED'),
+    env: mode, baseUrl: BASE[mode], envs, allowWrite, prodValidateEnabled: bool('STRALFORS_PROD_VALIDATE_ENABLED'),
     timeoutMs: num('STRALFORS_TIMEOUT_MS', 30000), tokenRefreshMarginS: num('STRALFORS_TOKEN_REFRESH_MARGIN_S', 300),
     maxBodyBytes: num('STRALFORS_MAX_BODY_BYTES', 8388608), certReloadS: certReloadS(), profiles,
   }, `Config(${mode})`);

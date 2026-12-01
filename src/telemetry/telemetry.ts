@@ -33,7 +33,8 @@ export interface Instruments {
   /** seconds until the earliest client certificate expires; read at scrape time */
   observeCertExpiry(seconds: () => number): void;
   /** 1 or 0, or undefined for no series (heartbeat off); a later call replaces the source */
-  observeUp(up: () => 0 | 1 | undefined): void;
+  /** one source per env (12-01); without `env`, the env of this telemetry */
+  observeUp(up: () => 0 | 1 | undefined, env?: TelemetryOptions['env']): void;
 }
 export interface Telemetry {
   tracer: Tracer;
@@ -121,12 +122,14 @@ export function createTelemetry(o: TelemetryOptions): Telemetry {
   let certExpiry: () => number = () => NaN;
   const c = INSTRUMENTS.clientCertExpiry;
   meter.createObservableGauge(c.name, { unit: c.unit, description: c.description }).addCallback((r) => { const v = certExpiry(); if (Number.isFinite(v)) r.observe(v); });
-  let upNow: () => 0 | 1 | undefined = () => undefined;
+  const upNow = new Map<TelemetryOptions['env'], () => 0 | 1 | undefined>();
   const u = INSTRUMENTS.upstreamUp;
   meter.createObservableGauge(u.name, { unit: u.unit, description: u.description }).addCallback((r) => {
-    const v = upNow();
-    // Stryker disable next-line ConditionalExpression: equivalent, the SDK drops a non-numeric observation, same as no series
-    if (v !== undefined) r.observe(v, { api: 'omni', env: o.env });
+    for (const [env, fn] of upNow) {
+      const v = fn();
+      // Stryker disable next-line ConditionalExpression: equivalent, the SDK drops a non-numeric observation, same as no series
+      if (v !== undefined) r.observe(v, { api: 'omni', env });
+    }
   });
 
   const instruments: Instruments = {
@@ -136,7 +139,7 @@ export function createTelemetry(o: TelemetryOptions): Telemetry {
     tokenReloads: make('tokenReloads') as Counter, credentialReloads: make('credentialReloads') as Counter, writeBlocked: make('writeBlocked') as Counter,
     observeStale: (fn) => void (stale = fn),
     observeCertExpiry: (fn) => void (certExpiry = fn),
-    observeUp: (fn) => void (upNow = fn),
+    observeUp: (fn, env = o.env) => void upNow.set(env, fn),
   };
 
   let closing: Promise<void> | undefined;
