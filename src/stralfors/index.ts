@@ -59,7 +59,7 @@ export function createClient(o: CreateClientOptions) {
   const { config } = o;
   const profile = config.profiles[o.profileId];
   if (!profile) throw new ConfigError(`unknown profile ${o.profileId}`);
-  const base = o.baseUrl ?? config.baseUrl;
+  const base = o.baseUrl ?? profile.baseUrl;
   const log = o.logger ?? createLogger({ level: 'silent' });
   const now = o.now ?? Date.now;
   const instrument = o.instrument ?? ((_i, run) => run());
@@ -133,8 +133,9 @@ export function createClient(o: CreateClientOptions) {
   const clearTimer = o.clearTimer ?? ((h) => clearInterval(h as NodeJS.Timeout));
   const timer = setTimer(reloadCredentials, config.certReloadS * 1000);
   const limits = { timeoutMs: config.timeoutMs, maxBytes: config.maxBodyBytes };
-  const token = createTokenSource({ profile, agent: () => agent, url: new URL('/v1/oidc/token', base), env: config.env, marginS: config.tokenRefreshMarginS, now, log, ...limits });
-  const policy = { env: config.env, allowWrite: config.allowWrite, prodValidateEnabled: config.prodValidateEnabled };
+  const token = createTokenSource({ profile, agent: () => agent, url: new URL('/v1/oidc/token', base), env: profile.env, marginS: config.tokenRefreshMarginS, now, log, ...limits });
+  // the guard of the profile's env (12-01); a config with a PROD profile never has allowWrite, and the PROD branch of isAllowed ignores it
+  const policy = { env: profile.env, allowWrite: config.allowWrite, prodValidateEnabled: config.prodValidateEnabled };
 
   async function request<T>(method: string, path: string, body: unknown, opts: RequestOpts<T> = {}): Promise<T> {
     const query = Object.entries(opts.query ?? {}).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');

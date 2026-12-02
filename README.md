@@ -92,6 +92,7 @@ Per profile, with `<ID>` the upper-cased profile id (`-` becomes `_`, so `test-a
 | `STRALFORS_PROFILE_<ID>_KEY_FILE` | yes | private key (PEM) |
 | `STRALFORS_PROFILE_<ID>_KEY_PASSPHRASE_FILE` | no | file holding the key passphrase |
 | `STRALFORS_PROFILE_<ID>_ACTION_IDS` | no | comma-separated agreement ids, optionally labelled: `label:uuid,uuid` |
+| `STRALFORS_PROFILE_<ID>_ENV` | no | `test` or `prod`, default `STRALFORS_ENV`; the profile's vendor host, write guard and policy follow it, so one server can hold TEST and PROD profiles. Any `prod` profile forbids `STRALFORS_ALLOW_WRITE=true`; only devs with `prod` in their token reach a PROD profile |
 
 One profile per country and API user: a second country (for example Norway) is a second profile id in `STRALFORS_PROFILES` (`se,no`) with its own `STRALFORS_PROFILE_NO_*` variables and `STRALFORS_PROFILE_NO_COUNTRY=NO`. No code change is needed; the tools take a `profile` argument, and `whoami` lists the profiles a caller can use.
 
@@ -156,6 +157,8 @@ Pitfalls seen when writing this file by hand:
 | `node: .env.prod.local: not found` | the file does not exist yet | create it (template above) |
 | `config: missing STRALFORS_ENV` | no env file loaded, e.g. plain `npm run live:read-check` without exported variables | use `node --env-file=... scripts/...` |
 | `config: STRALFORS_ENV must be test or prod` | wrong value: upper case, quotes, spaces, or a Windows line ending | exactly `STRALFORS_ENV=prod` or `=test` |
+| `config: STRALFORS_PROFILE_<ID>_ENV must be test or prod` | same, on a profile's own env line | exactly `=prod` or `=test`, or remove the line to use `STRALFORS_ENV` |
+| `config: write is never allowed in prod (STRALFORS_ALLOW_WRITE)` | write enabled while `STRALFORS_ENV` or any profile's `_ENV` is `prod` | unset `STRALFORS_ALLOW_WRITE` |
 | `config: missing STRALFORS_PROFILE_<ID>_...` | the line is not in the file, or `<ID>` is mis-spelt | one line per variable; names above |
 | `config: cannot read file of STRALFORS_PROFILE_<ID>_...` | the path is wrong, has a trailing space, or the file is not readable by you | `test -r "<path>" && echo readable` |
 | `config: ..._ACTION_IDS: invalid agreement id (entry N)` | not a UUID, or quotes or spaces around it | `label:uuid` or `uuid`, no quotes; remove the line to skip the per-agreement lines |
@@ -163,13 +166,35 @@ Pitfalls seen when writing this file by hand:
 
 ### Running against production (local, read only)
 
-Set `STRALFORS_ENV=prod` and point the profile `*_FILE` variables at the production credentials; the base URL follows from the environment (ADR 0005). Never mix test and production credentials in one shell, and keep the credential files outside any repository with mode 600.
+Set `STRALFORS_ENV=prod` and point the profile `*_FILE` variables at the production credentials; the base URL follows from the environment (ADR 0005). Never point a profile marked `test` at production credentials (or the reverse), and keep the credential files outside any repository with mode 600. To serve TEST and PROD from one server, see [One server for TEST and PROD](#one-server-for-test-and-prod).
 
 - `STRALFORS_ALLOW_WRITE=true` is refused at start; write tools are not registered and the HTTP client only lets known read endpoints through (ADR 0007).
 - Only the `dev` role can call tools in production.
 - `validate_invoice` stays denied until `STRALFORS_PROD_VALIDATE_ENABLED=true`. Use synthetic data only; the dry run creates nothing.
 - The production client may hold write scopes. The client logs one warning when the token carries `apiomni.write` and keeps every guard active; the guards, not the credential, are the protection.
 - Start with `node --env-file=.env.prod.local scripts/live-read-check.ts` (or `npm run live:channels` with the variables exported), which only read; see [Environment files for the live checks](#environment-files-for-the-live-checks).
+
+### One server for TEST and PROD
+
+Each profile carries its own environment in `STRALFORS_PROFILE_<ID>_ENV`; `STRALFORS_ENV` is still required and is the default for a profile without that line. Example with a TEST profile `se` and a PROD profile `no-prod`:
+
+```
+STRALFORS_ENV=test
+STRALFORS_PROFILES=se,no-prod
+STRALFORS_PROFILE_SE_COUNTRY=SE
+STRALFORS_PROFILE_SE_CLIENT_ID_FILE=<TEST client_id>
+# ... the other STRALFORS_PROFILE_SE_* lines, TEST credential files
+STRALFORS_PROFILE_NO_PROD_ENV=prod
+STRALFORS_PROFILE_NO_PROD_COUNTRY=NO
+STRALFORS_PROFILE_NO_PROD_CLIENT_ID_FILE=<PROD client_id>
+# ... the other STRALFORS_PROFILE_NO_PROD_* lines, PROD credential files
+```
+
+- A call runs in the environment of its profile: vendor host, write guard and policy all follow it. With no `profile` given, the server fills in the only profile the caller may use for that tool; if a TEST and a PROD profile both fit, it answers `profile is required` and never picks PROD on its own.
+- Any `prod` profile makes `STRALFORS_ALLOW_WRITE=true` a start error: no writes on a server that holds PROD credentials.
+- A caller sees a tool if it is allowed in at least one served environment, and only the profiles it may use. PROD profiles need the `dev` role and `prod` in the token's `envs`; to anyone else a PROD profile id answers `unknown profile`.
+- Check the start log: one `profile.env` line per profile (id and env only). A missing `_ENV` line silently makes the profile use `STRALFORS_ENV`; the token request then goes to the wrong host and fails, nothing is written.
+- Names only, never values: `grep -oE '^STRALFORS_(ENV|PROFILES|PROFILE_[A-Z_]+_ENV)=' <env file>`.
 
 ## Running
 
@@ -294,7 +319,7 @@ npm run dev 2>/dev/null                              # audit only
 | `missing MCP_TOKEN_LIST_FILE` / `missing MCP_HOSTNAMES` | variable missing from `.env.local` (or not exported, if you run `node` directly) | step 1 |
 | `<name> is invalid` (`MCP_HOSTNAMES`, `MCP_ORIGINS`, `MCP_PORT`, `MCP_METRICS_PORT`, `MCP_METRICS_HOST`, `MCP_MAX_BODY_BYTES`, `MCP_DRAIN_MS`, `MCP_LOG_LEVEL`, `MCP_RATE_PER_MINUTE`, `MCP_RATE_BURST`, `MCP_TOOL_OUTPUT_MAX_BYTES`, `MCP_RULES_CACHE_S`, `MCP_UPSTREAM_CONCURRENCY`, `MCP_READY_DELAY_MS`, `MCP_HEARTBEAT_S`, `MCP_TOKEN_STALE_MS`, `MCP_TRACE_SAMPLE_RATIO`, `STRALFORS_ALLOW_WRITE`, `STRALFORS_ENV`, which must be `test` here) | value is not a valid host list, whole number in range, ratio or `true`/`false` | correct it; ports are 0-65535, hostnames carry no scheme or port |
 | `OTEL_EXPORTER_OTLP_ENDPOINT is invalid` / `... must be https when OTLP headers are set` | bad collector URL, or headers would travel in cleartext off the host | fix the URL or unset the OTLP variables |
-| `write is never allowed in prod (STRALFORS_ALLOW_WRITE)` | prod with write enabled | unset `STRALFORS_ALLOW_WRITE` |
+| `write is never allowed in prod (STRALFORS_ALLOW_WRITE)` | prod with write enabled (`STRALFORS_ENV` or any `STRALFORS_PROFILE_<ID>_ENV`) | unset `STRALFORS_ALLOW_WRITE` |
 | `<name> must be true or false` (`STRALFORS_ALLOW_WRITE`, `STRALFORS_PROD_VALIDATE_ENABLED`) | other value | use `true` or `false` |
 | `STRALFORS_PROFILES is empty` / `missing STRALFORS_PROFILES` | no profile id listed | step 1 |
 | `missing STRALFORS_PROFILE_<ID>_...` | a profile variable is missing from `.env.local`, or `<ID>` is mis-spelt (upper case, `-` becomes `_`) | step 1 |

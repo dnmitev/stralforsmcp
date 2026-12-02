@@ -44,7 +44,7 @@ export const validateOutput = z.object({
 
 export interface ValidateDeps {
   clients: ReadonlyMap<string, Pick<StralforsClient, 'rules' | 'validateInvoice'>>;
-  config: Pick<Config, 'profiles' | 'env'>;
+  config: Pick<Config, 'profiles'>;
   cache: RulesCache;
   uuid?: () => string;
   now?: () => number;
@@ -68,7 +68,8 @@ const NOT_A_DRY_RUN = 'validate response did not confirm a dry run';
 
 export function createValidateInvoice(deps: ValidateDeps): ToolDef<typeof validateInput, typeof validateOutput> {
   const uuid = deps.uuid ?? randomUUID;
-  const prod = deps.config.env === 'prod';
+  // a server with any PROD profile does not promise read-only (12-01)
+  const anyProd = Object.values(deps.config.profiles).some((p) => p.env === 'prod');
   return {
     spec: { name: 'validate_invoice', access: 'validate' },
     title: 'Validate invoice',
@@ -76,10 +77,11 @@ export function createValidateInvoice(deps: ValidateDeps): ToolDef<typeof valida
     inputSchema: validateInput,
     outputSchema: validateOutput,
     // In PROD the route is a write verb whose safety rests on the vendor honouring test=true: do not promise read-only.
-    annotations: { readOnlyHint: !prod, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    annotations: { readOnlyHint: !anyProd, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     async run(args) {
       const { profile, client } = resolveProfile(deps.clients, args.profile);
-      const agreement = resolveAgreement(deps.config.profiles[profile]?.agreements ?? [], args.agreement);
+      const settings = deps.config.profiles[profile];
+      const agreement = resolveAgreement(settings?.agreements ?? [], args.agreement);
 
       const { documentHeader, invoice } = args.document;
       const missing = [...(documentHeader ? [] : ['document.documentHeader']), ...(invoice ? [] : ['document.invoice'])];
@@ -125,9 +127,9 @@ export function createValidateInvoice(deps: ValidateDeps): ToolDef<typeof valida
         if (e instanceof AgreementNotFoundError) throw new ToolInputError('agreement not found for this profile', 'agreement_not_found');
         throw e;
       }
-      // Fail closed: PROD needs proof that the vendor treated this as a dry run; an explicit isTest false is refused everywhere.
+      // Fail closed: a PROD profile needs proof that the vendor treated this as a dry run; an explicit isTest false is refused everywhere.
       const isTest = 'isTest' in answer ? answer.isTest : undefined;
-      if (isTest === false || (prod && isTest !== true)) throw new NotDryRunError(NOT_A_DRY_RUN);
+      if (isTest === false || (settings!.env === 'prod' && isTest !== true)) throw new NotDryRunError(NOT_A_DRY_RUN);
       return unavailable.length > 0 ? result('dry_run', unavailable) : { valid: true, stage: 'passed', findings: [], moreMayFollow: false };
     },
   };

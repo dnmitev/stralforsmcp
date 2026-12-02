@@ -24,6 +24,7 @@ import { z } from 'zod';
 import { ConfigError, ResponseTooLargeError, SchemaError, TimeoutError, TlsError, UpstreamError, WriteBlockedError } from './errors.ts';
 import { createAgent, isAllowed, send } from './http.ts';
 import { loadConfig } from './config.ts';
+import { createClient } from './index.ts';
 import { json, makeEnv, memoryLogger, startFakeApi, testClient, type FakeApi } from '../../test/helpers/api.ts';
 import { generatePki, type Pki } from '../../test/helpers/mtls.ts';
 
@@ -455,5 +456,50 @@ describe('extended lookup routes in the write guard (11-01, ADR 0033)', () => {
     expect(onBlocked).toHaveBeenCalledTimes(2);
     await expect(client.post(EXT, {}, any)).resolves.toEqual({ pong: true });
     expect(fake.apiRequests).toHaveLength(1);
+  });
+});
+
+describe('client guard follows the profile env (12-01)', () => {
+  const LOOK = '/rest/outputmanagement/channellookup/v1/lookup';
+  const mixedClient = (id: 'se' | 'se-prod', onBlocked = vi.fn()) => {
+    const t = makeEnv(pki, { id: 'se' });
+    const p = makeEnv(pki, { id: 'se-prod' });
+    const config = loadConfig({ ...t.env, ...p.env, STRALFORS_PROFILES: 'se,se-prod', STRALFORS_PROFILE_SE_PROD_ENV: 'prod' });
+    return createClient({ config, profileId: id, ca: pki.ca, baseUrl: fake!.url, onBlocked });
+  };
+
+  it('a PROD profile in a STRALFORS_ENV=test config refuses TEST-only routes before any token fetch', async () => {
+    fake = await startFakeApi({ pki, api: ping });
+    const onBlocked = vi.fn();
+    const c = mixedClient('se-prod', onBlocked);
+    await expect(c.post(LOOK, {}, any)).rejects.toBeInstanceOf(WriteBlockedError);
+    await expect(c.post(`${BASE}/v2/invoices/true`, {}, any)).rejects.toBeInstanceOf(WriteBlockedError);
+    await expect(c.get('/rest/anything', any)).rejects.toBeInstanceOf(WriteBlockedError);
+    expect(fake.requests).toHaveLength(0);
+    expect(onBlocked).toHaveBeenCalledTimes(3);
+    await c.close();
+  });
+
+  it('a TEST profile in the same config allows the lookup', async () => {
+    fake = await startFakeApi({ pki, api: ping });
+    const c = mixedClient('se');
+    await expect(c.post(LOOK, {}, any)).resolves.toEqual({ pong: true });
+    expect(fake.apiRequests).toHaveLength(1);
+    await c.close();
+  });
+
+  it('without a base url override each profile talks to its own env host', async () => {
+    const t = makeEnv(pki, { id: 'se' });
+    const p = makeEnv(pki, { id: 'se-prod' });
+    const config = loadConfig({ ...t.env, ...p.env, STRALFORS_PROFILES: 'se,se-prod', STRALFORS_PROFILE_SE_PROD_ENV: 'prod' });
+    const origins: string[] = [];
+    // a dispatcher that records where a request would go and refuses it: no socket is ever opened
+    const createAgent = () => ({ dispatch: (opts: { origin: string }) => { origins.push(String(opts.origin)); throw new Error('no network'); }, close: async () => undefined }) as never;
+    for (const id of ['se-prod', 'se']) {
+      const c = createClient({ config, profileId: id, createAgent });
+      await rejection(c.get(`${BASE}/v1/manage/health`, any));
+      await c.close();
+    }
+    expect(origins).toEqual(['https://api.stralfors.com', 'https://test.api.stralfors.com']);
   });
 });

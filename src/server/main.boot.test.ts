@@ -103,6 +103,17 @@ describe('one client per profile for the process lifetime', () => {
   });
 });
 
+describe('blocked-write audit env (12-01)', () => {
+  it('is the env of the profile whose client blocked the request', async () => {
+    const hooks: Record<string, CreateClientOptions['onBlocked']> = {};
+    const { out } = await boot(mcpEnv({ STRALFORS_PROFILE_B_ENV: 'prod' }), { clientFactory: (o) => ((hooks[o.profileId] = o.onBlocked), real(o)) });
+    hooks['b']!({ profile: 'b', method: 'POST', pathTemplate: '/rest/outputmanagement/channellookup/v1/lookup' });
+    expect(out.lines().at(-1)).toMatchObject({ outcome: 'blocked', reason: 'write_guard', env: 'prod' });
+    hooks['a']!({ profile: 'a', method: 'POST', pathTemplate: '/rest/outputmanagement/apiomni/v2/invoices/true' });
+    expect(out.lines().at(-1)).toMatchObject({ outcome: 'blocked', reason: 'write_guard', env: 'test' });
+  });
+});
+
 describe.each(ERAS)('end to end (%s era)', (era) => {
   it('list_channels with an agreement label reaches the fake with the id; no secret or id in any sink', async () => {
     const env = mcpEnv();
@@ -161,6 +172,9 @@ describe('configuration errors refuse to start before anything opens', () => {
     // R-37: the composition root refuses PROD writes itself, before settings it reads later (here an invalid metrics host) and before loadConfig,
     // whose own refusal has its own test in config.test.ts; removing either refusal alone fails a test
     ['prod with write, refused by the composition root first', (e) => ({ ...e, STRALFORS_ENV: 'prod', STRALFORS_ALLOW_WRITE: 'true', MCP_METRICS_HOST: ' ' }), 'write is never allowed in prod (STRALFORS_ALLOW_WRITE)'],
+    // 12-01: a PROD profile in a TEST config forbids writes for the whole process; a per-profile env is test or prod only
+    ['a prod profile with write', (e) => ({ ...e, STRALFORS_PROFILE_B_ENV: 'prod', STRALFORS_ALLOW_WRITE: 'true' }), 'write is never allowed in prod (STRALFORS_ALLOW_WRITE)'],
+    ['a per-profile ENV staging', (e) => ({ ...e, STRALFORS_PROFILE_B_ENV: 'staging' }), 'STRALFORS_PROFILE_B_ENV must be test or prod'],
     ['MCP_RATE_PER_MINUTE 0', (e) => ({ ...e, MCP_RATE_PER_MINUTE: '0' }), 'MCP_RATE_PER_MINUTE is invalid'],
     ['MCP_RATE_PER_MINUTE 1.5', (e) => ({ ...e, MCP_RATE_PER_MINUTE: '1.5' }), 'MCP_RATE_PER_MINUTE is invalid'],
     ['MCP_RATE_BURST -1', (e) => ({ ...e, MCP_RATE_BURST: '-1' }), 'MCP_RATE_BURST is invalid'],
@@ -485,5 +499,15 @@ describe('shutdown sequence (R-04)', () => {
     await s.close();
     expect(t.ms.filter((n) => n === 3000)).toEqual([3000]);
     expect(t.ms.filter((n) => n === 5000)).toEqual([5000]);
+  });
+});
+
+describe('mixed TEST and PROD profiles at start (12-01)', () => {
+  it('logs one info line per profile with its id and env only', async () => {
+    const { err } = await boot(mcpEnv({ STRALFORS_PROFILE_B_ENV: 'prod' }));
+    const lines = err.join('').split('\n').filter((l) => l.includes('"msg":"profile.env"')).map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(lines.map((l) => [l['level'], l['profile'], l['env']])).toEqual([[30, 'a', 'test'], [30, 'b', 'prod']]);
+    for (const l of lines) expect(Object.keys(l).sort()).toEqual(['env', 'hostname', 'level', 'msg', 'name', 'pid', 'profile', 'time']);
+    expect(err.join('')).not.toContain(dir);
   });
 });

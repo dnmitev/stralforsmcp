@@ -560,6 +560,20 @@ describe('R-06 vendor heartbeat (setInterval, MCP_HEARTBEAT_S)', () => {
     expect(text).toMatch(/^stralfors_up\{api="omni",env="test"\} 1$/m);
   });
 
+  it('mixed TEST and PROD profiles: one stralfors_up series per served env, each from its own profiles (12-01)', async () => {
+    const p = await boot({ STRALFORS_PROFILE_B_ENV: 'prod' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    const series = async () => [...(await get(p.s.metricsPort, '/metrics')).text.matchAll(/^stralfors_up\{api="omni",env="(\w+)"\} (\d)$/gm)].map((x) => [x[1], x[2]]).sort();
+    expect(await series()).toEqual([['prod', '1'], ['test', '1']]);
+    p.calls.b.mockRejectedValue(new Error('down')); // b is the PROD profile
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await series()).toEqual([['prod', '0'], ['test', '1']]);
+    p.calls.b.mockResolvedValue({ status: 'UP' });
+    p.calls.a.mockResolvedValue({ status: 'DOWN' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await series()).toEqual([['prod', '1'], ['test', '0']]);
+  });
+
   it('MCP_HEARTBEAT_S sets the interval', async () => {
     const p = await boot({ MCP_HEARTBEAT_S: '5' });
     const [a0] = calls(p);

@@ -90,7 +90,8 @@ describe('knowledge wiring', () => {
   });
   it('stays quiet at the default level when nothing was skipped', async () => {
     const pub = dir('pub4', { 'a.md': md('p', 'alpha') });
-    expect(await go({}, pub)).toBe('');
+    // 12-01: the one start line per profile (id and env) is expected at info; nothing else
+    expect((await go({}, pub)).split('\n').filter((l) => l && !l.includes('"msg":"profile.env"')).join('\n')).toBe('');
     expect(await go({ MCP_LOG_LEVEL: 'debug' }, pub)).toContain('knowledge loaded: 1 docs, 0 warnings');
   });
   it('logs a count only for skipped private files, never their names or paths', async () => {

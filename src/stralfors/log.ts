@@ -1,6 +1,6 @@
 import { pino } from 'pino';
 
-const ALLOW = new Set(['profile', 'operation', 'method', 'pathTemplate', 'status', 'durationMs', 'bytes', 'kind', 'traceId', 'expiresInS', 'scopesCount', 'customerCountry', 'trace_id', 'span_id']);
+const ALLOW = new Set(['profile', 'operation', 'method', 'pathTemplate', 'status', 'durationMs', 'bytes', 'kind', 'traceId', 'expiresInS', 'scopesCount', 'customerCountry', 'env', 'trace_id', 'span_id']);
 const LEVELS = ['trace', 'debug', 'info', 'warn', 'error'] as const;
 
 export type Logger = { [L in (typeof LEVELS)[number]]: (obj?: object, msg?: string) => void } & { droppedKeys: number };

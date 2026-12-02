@@ -22,11 +22,11 @@ describe('definition', () => {
     expect(whoami.description.length).toBeGreaterThan(0);
   });
   it('output schema is strict about shape', () => {
-    const ok = { name: 'n', role: 'dev', envs: ['test'], env: 'test', tools: ['whoami'], profiles: [{ id: 'a', country: 'SE' }] };
+    const ok = { name: 'n', role: 'dev', envs: ['test'], env: 'test', tools: ['whoami'], profiles: [{ id: 'a', country: 'SE', env: 'test' }] };
     expect(whoamiOutput.strict().parse(ok)).toEqual(ok);
     expect(() => whoamiOutput.strict().parse({ ...ok, userId: 'x' })).toThrow();
     expect(() => whoamiOutput.parse({ ...ok, role: 'root' })).toThrow();
-    expect(() => whoamiOutput.strict().parse({ ...ok, profiles: [{ id: 'a', country: 'SE', clientId: 'x' }] })).toThrow();
+    expect(() => whoamiOutput.strict().parse({ ...ok, profiles: [{ id: 'a', country: 'SE', env: 'test', clientId: 'x' }] })).toThrow();
     expect(() => whoamiOutput.parse({ ...ok, profiles: undefined })).toThrow();
   });
   it('envs is a copy', async () => {
@@ -86,13 +86,13 @@ describe.each(ERAS)('whoami over the SDK (%s era)', (era) => {
 });
 
 describe('profiles (R24)', () => {
-  const profiles = [{ id: 'a', country: 'SE' }, { id: 'b', country: 'NO' }];
+  const profiles = [{ id: 'a', country: 'SE', env: 'test' as const }, { id: 'b', country: 'NO', env: 'test' as const }];
   it('the default whoami lists no profiles', async () => {
     const ctx = { principal: principal('qa', ['test']), env: 'test' as const, allowWrite: false, prodValidateEnabled: false, visible: [whoami.spec] };
     expect((await whoami.run({}, ctx)).profiles).toEqual([]);
   });
 
-  it('createWhoami(profiles) returns the profiles in order with id and country only; metadata is unchanged', async () => {
+  it('createWhoami(profiles) returns the profiles in order with id, country and env only; metadata is unchanged', async () => {
     const w = createWhoami(profiles);
     expect(w.spec).toEqual(whoami.spec);
     expect(w.title).toBe(whoami.title);
@@ -104,7 +104,7 @@ describe('profiles (R24)', () => {
     const w = createWhoami(profiles);
     const ctx = { principal: principal('qa', ['test']), env: 'test' as const, allowWrite: false, prodValidateEnabled: false, visible: [w.spec] };
     const out = await w.run({}, ctx);
-    out.profiles.push({ id: 'x', country: 'x' });
+    out.profiles.push({ id: 'x', country: 'x', env: 'test' });
     out.profiles[0]!.id = 'changed';
     expect((await w.run({}, ctx)).profiles).toEqual(profiles);
   });
