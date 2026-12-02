@@ -36,9 +36,23 @@ A weekly workflow (`rescan.yml`) re-scans the published `edge` image so a newly 
 | TEST | internal, optionally public | all roles, TEST tools including writes (only with `STRALFORS_ALLOW_WRITE=true`, which opens exactly the send route) |
 | PROD | **internal only** (VPN) | `dev` role only, read tools plus `validate_invoice` when enabled (ADR 0007; enabling it needs a recorded vendor confirmation that the dry run creates nothing, see ADR 0017 item 7) |
 
-Run TEST and PROD as separate releases with separate Secrets and, if you use IAM roles for service accounts, separate roles. The chart refuses to render PROD with a public ingress, extra hostnames, `allowWrite` or no internal ingress class. It cannot see what your internal ingress class exposes: keeping it internal is your job.
+Run TEST and PROD as separate releases with separate Secrets and, if you use IAM roles for service accounts, separate roles; this is the default and the recommended setup. The chart refuses to render PROD with a public ingress, extra hostnames, `allowWrite` or no internal ingress class. It cannot see what your internal ingress class exposes: keeping it internal is your job.
 
-A token's `envs` only says which releases accept it. Each release talks to one vendor environment (`STRALFORS_ENV`) and mounts only that environment's credentials, so a TEST release can never reach PROD whatever a token says.
+In a release whose profiles all use `STRALFORS_ENV`, a token's `envs` only says which releases accept it: the release talks to one vendor environment and mounts only that environment's credentials, so a TEST release can never reach PROD whatever a token says.
+
+### A mixed release (TEST and PROD profiles)
+
+One release may also serve TEST and PROD profiles side by side (ADR 0034): each entry in `profiles` sets `env: test` or `env: prod` (default `stralfors.env`), and each call runs in the environment of its profile. Inside such a release the token's `envs` and the `dev` role decide who reaches the PROD profiles. Accept these consequences explicitly before you use it:
+
+- The whole release is a PROD release for the chart: no `allowWrite`, no public ingress, no extra hostnames, internal ingress class required. TEST callers without VPN need a separate TEST-only release.
+- PROD and TEST credentials share one pod, one ServiceAccount and one IAM role, in whatever cluster the release runs. If that is not your PROD cluster, record the acceptance with an owner, a scope and revisit triggers.
+- Per-profile environments need image 0.7.0 or later; the chart refuses older plain version tags, which would ignore them and send PROD credentials to the TEST host.
+
+Checks for a mixed release, in addition to [Verifying PROD](#verifying-prod):
+
+- [ ] **Tokens.** Before enabling a PROD profile, list the tokens with `prod` in their `envs` (`npm run token -- list`) and confirm each belongs to a `dev`.
+- [ ] **Profile environments.** The start log has one `profile.env` line per profile (id and env only) with the env you intended.
+- [ ] **Tools per caller.** A `dev` token with `test` and `prod` sees both `channel_lookup` and `extended_channel_lookup`; a token with `test` only sees no PROD-only tool, and naming a PROD profile answers `unknown profile`.
 
 ### Verifying PROD
 

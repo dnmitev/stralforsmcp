@@ -33,7 +33,8 @@
           "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "not": { "const": "token-list" } },
           "country": { "type": "string", "minLength": 1 },
           "secretName": { "type": "string", "minLength": 1 },
-          "passphrase": { "type": "boolean" }
+          "passphrase": { "type": "boolean" },
+          "env": { "enum": ["test", "prod"] }
         }
       }
     },

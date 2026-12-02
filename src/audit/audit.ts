@@ -11,6 +11,8 @@ export interface AuditInput {
   principal?: Principal;
   tool: string;
   env: 'test' | 'prod';
+  /** the configured credential profile id, never caller text */
+  profile?: string;
   outcome: Outcome;
   reason?: AuditReason;
   durationMs: number;
@@ -22,6 +24,7 @@ export interface AuditEvent {
   role: Role | 'anonymous';
   tool: string;
   env: 'test' | 'prod';
+  profile?: string;
   outcome: Outcome;
   reason?: AuditReason;
   durationMs: number;
@@ -29,7 +32,7 @@ export interface AuditEvent {
   trace_id?: string;
 }
 // `traceId` is the vendor's request id (from upstream error bodies); `trace_id` is this server's OpenTelemetry trace id (32 hex).
-export const AUDIT_KEYS = ['ts', 'userId', 'role', 'tool', 'env', 'outcome', 'reason', 'durationMs', 'traceId', 'trace_id'] as const;
+export const AUDIT_KEYS = ['ts', 'userId', 'role', 'tool', 'env', 'profile', 'outcome', 'reason', 'durationMs', 'traceId', 'trace_id'] as const;
 
 export interface Audit { record(input: AuditInput): AuditEvent }
 
@@ -47,6 +50,7 @@ export function createAudit(o: { destination: { write(chunk: string): void }; no
         role: i.principal?.role ?? 'anonymous',
         tool: i.tool,
         env: i.env,
+        ...(i.profile === undefined ? {} : { profile: i.profile }),
         outcome: i.outcome,
         ...(i.reason === undefined ? {} : { reason: i.reason }),
         durationMs: i.durationMs,

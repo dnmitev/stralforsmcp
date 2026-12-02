@@ -108,9 +108,9 @@ describe('blocked-write audit env (12-01)', () => {
     const hooks: Record<string, CreateClientOptions['onBlocked']> = {};
     const { out } = await boot(mcpEnv({ STRALFORS_PROFILE_B_ENV: 'prod' }), { clientFactory: (o) => ((hooks[o.profileId] = o.onBlocked), real(o)) });
     hooks['b']!({ profile: 'b', method: 'POST', pathTemplate: '/rest/outputmanagement/channellookup/v1/lookup' });
-    expect(out.lines().at(-1)).toMatchObject({ outcome: 'blocked', reason: 'write_guard', env: 'prod' });
+    expect(out.lines().at(-1)).toMatchObject({ outcome: 'blocked', reason: 'write_guard', env: 'prod', profile: 'b' });
     hooks['a']!({ profile: 'a', method: 'POST', pathTemplate: '/rest/outputmanagement/apiomni/v2/invoices/true' });
-    expect(out.lines().at(-1)).toMatchObject({ outcome: 'blocked', reason: 'write_guard', env: 'test' });
+    expect(out.lines().at(-1)).toMatchObject({ outcome: 'blocked', reason: 'write_guard', env: 'test', profile: 'a' });
   });
 });
 
