@@ -58,17 +58,19 @@ const dev2 = principal('dev', ['test', 'prod']);
 const devTest = principal('dev', ['test']);
 const qa2 = principal('qa', ['test', 'prod']);
 const devProd = principal('dev', ['prod']);
+const pm2 = principal('pm', ['test', 'prod']);
+const pmTest = principal('pm', ['test']);
 
 describe.each(ERAS)('mixed server over the SDK (%s era)', (era) => {
-  it('a dev with [test, prod] sees both lookups and both profiles in whoami with their env; env stays the default', async () => {
+  it.each([['dev', dev2], ['pm', pm2]] as const)('a %s with [test, prod] sees both lookups and both profiles in whoami with their env; env stays the default', async (_n, p) => {
     const w = world();
-    const u = await w.as(dev2, era);
+    const u = await w.as(p, era);
     expect(await u.tools()).toEqual(['whoami', 'channel_lookup', 'extended_channel_lookup', 'read_p']);
     const { r } = await u.call('whoami', {});
     expect(r.structuredContent).toMatchObject({ env: 'test', profiles: [{ id: 'se', country: 'SE', env: 'test' }, { id: 'se-prod', country: 'SE', env: 'prod' }] });
   });
 
-  it.each([['dev [test]', 'env', devTest], ['qa [test, prod]', 'role', qa2]] as const)('%s sees no extended lookup and no PROD profile; naming one answers unknown profile, audit denied/%s, no upstream call', async (_n, reason, p) => {
+  it.each([['dev [test]', 'env', devTest], ['pm [test]', 'env', pmTest], ['qa [test, prod]', 'role', qa2]] as const)('%s sees no extended lookup and no PROD profile; naming one answers unknown profile, audit denied/%s, no upstream call', async (_n, reason, p) => {
     const w = world();
     const u = await w.as(p, era);
     expect(await u.tools()).toEqual(['whoami', 'channel_lookup', 'read_p']);
@@ -169,8 +171,8 @@ describe.each(ERAS)('mixed server over the SDK (%s era)', (era) => {
     const testOnly = await w.as(devTest, era);
     await testOnly.c.getPrompt({ name: 'prepare_validation', arguments: { channel: 'EDI' } });
     expect(w.s.lines().map((l) => [l.tool, l.env])).toEqual([['prompt:get', 'prod'], ['resource:read', 'prod'], ['prompt:get', 'test']]);
-    const pm = await w.as(principal('pm', ['prod']), era); // role refused on prod, no test: nothing passes
-    expect((await pm.c.listPrompts().catch(() => ({ prompts: [] }))).prompts).toEqual([]);
+    const qa = await w.as(principal('qa', ['prod']), era); // role refused on prod, no test: nothing passes
+    expect((await qa.c.listPrompts().catch(() => ({ prompts: [] }))).prompts).toEqual([]);
   });
 });
 
@@ -187,13 +189,13 @@ describe('direct callTool without a profile list keeps the single-env path', () 
   it('a principal outside the only env is denied with the env text, even when naming a profile', async () => {
     const s = sink();
     const tool = createChannelLookup({ clients: new Map() });
-    const r = await callTool(tool, { ...LOOKUP, profile: 'x' }, principal('pm', ['prod']), { env: 'test', allowWrite: false, prodValidateEnabled: false, audit: s.audit });
+    const r = await callTool(tool, { ...LOOKUP, profile: 'x' }, principal('qa', ['prod']), { env: 'test', allowWrite: false, prodValidateEnabled: false, audit: s.audit });
     expect((r.content as { text: string }[])[0]!.text).toBe('not allowed: env');
   });
   it('a mixed registry: a caller who reaches no served env keeps the env text for a named profile', async () => {
     const s = sink();
     const tool = createChannelLookup({ clients: new Map() });
-    const r = await callTool(tool, { ...LOOKUP, profile: 'se' }, principal('pm', ['prod']), { env: 'test', envs: ['test', 'prod'], profiles: MIXED, allowWrite: false, prodValidateEnabled: false, audit: s.audit });
+    const r = await callTool(tool, { ...LOOKUP, profile: 'se' }, principal('qa', ['prod']), { env: 'test', envs: ['test', 'prod'], profiles: MIXED, allowWrite: false, prodValidateEnabled: false, audit: s.audit });
     expect((r.content as { text: string }[])[0]!.text).toBe('not allowed: env');
     expect(s.lines()[0]).toMatchObject({ env: 'test', outcome: 'denied', reason: 'env' });
   });

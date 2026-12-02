@@ -158,13 +158,16 @@ describe('accessTable', () => {
     expect(cell('pm', 'test', 'read')).toBe('yes');
     expect(cell('qa', 'test', 'validate')).toBe('yes');
     expect(cell('qa', 'prod', 'read')).toBe('no (role)');
-    expect(cell('pm', 'prod', 'validate')).toBe('no (role)');
+    expect(cell('pm', 'prod', 'validate')).toBe('only with STRALFORS_PROD_VALIDATE_ENABLED=true');
+    expect(cell('pm', 'prod', 'extendedLookup')).toBe('yes');
+    expect(cell('pm', 'prod', 'write')).toBe('no (write)');
+    expect(cell('qa', 'prod', 'extendedLookup')).toBe('no (role)');
     expect(cell('dev', 'prod', 'read')).toBe('yes');
     expect(cell('dev', 'prod', 'write')).toBe('no (write)');
     expect(cell('dev', 'test', 'write')).toBe('only with STRALFORS_ALLOW_WRITE=true');
     expect(cell('dev', 'prod', 'validate')).toBe('only with STRALFORS_PROD_VALIDATE_ENABLED=true');
     expect(cell('dev', 'prod', 'lookup')).toBe('no (lookup)');
     expect(cell('qa', 'test', 'lookup')).toBe('yes');
-    expect(accessTable()).toHaveLength(3 * 2 * 4);
+    expect(accessTable()).toHaveLength(3 * 2 * 5);
   });
 });

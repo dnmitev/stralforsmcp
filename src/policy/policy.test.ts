@@ -16,7 +16,7 @@ const tool = (access: Access, requiredScope?: string): ToolSpec => ({ name: 't',
 // Independent oracle: written from the rule table, not from src/policy.
 function oracle(p: Principal, env: Env, allowWrite: boolean, t: ToolSpec, claims?: ScopeHolder): Decision {
   if (!p.envs.includes(env)) return { allow: false, reason: 'env' };
-  if (env === 'prod' && p.role !== 'dev') return { allow: false, reason: 'role' };
+  if (env === 'prod' && p.role !== 'dev' && p.role !== 'pm') return { allow: false, reason: 'role' };
   if (t.access === 'write' && env === 'prod') return { allow: false, reason: 'write' };
   if (t.access === 'write' && !allowWrite) return { allow: false, reason: 'write' };
   const need = t.requiredScope ?? (t.access === 'write' ? 'apiomni.write' : undefined);
@@ -58,7 +58,7 @@ describe('R5 policy matrix', () => {
     ['dev', ['test', 'prod'], 'prod', false, 'validate', [], 'allow'],
     ['dev', ['test', 'prod'], 'prod', true, 'write', [WRITE_SCOPE], 'write'],
     ['qa', ['test', 'prod'], 'prod', false, 'read', [], 'role'],
-    ['pm', ['test', 'prod'], 'prod', false, 'read', [], 'role'],
+    ['pm', ['test', 'prod'], 'prod', false, 'read', [], 'allow'],
     ['dev', ['test'], 'prod', false, 'read', [], 'env'],
     ['qa', ['prod'], 'test', false, 'read', [], 'env'],
   ] as [Role, Env[], Env, boolean, Access, string[], string][])('%s %j in %s allowWrite=%s %s -> %s', (role, e, env, aw, access, sc, result) => {
@@ -73,7 +73,7 @@ describe('R5 policy matrix', () => {
   it('reason precedence env > role > write > scope', () => {
     const t = tool('write');
     expect(decide({ principal: who('pm', ['test']), env: 'prod', allowWrite: false, prodValidateEnabled: true, tool: t })).toEqual({ allow: false, reason: 'env' });
-    expect(decide({ principal: who('pm', ['test', 'prod']), env: 'prod', allowWrite: false, prodValidateEnabled: true, tool: t })).toEqual({ allow: false, reason: 'role' });
+    expect(decide({ principal: who('qa', ['test', 'prod']), env: 'prod', allowWrite: false, prodValidateEnabled: true, tool: t })).toEqual({ allow: false, reason: 'role' });
     expect(decide({ principal: who('dev', ['test', 'prod']), env: 'prod', allowWrite: false, prodValidateEnabled: true, tool: t })).toEqual({ allow: false, reason: 'write' });
     expect(decide({ principal: who('dev', ['test']), env: 'test', allowWrite: false, prodValidateEnabled: true, tool: t })).toEqual({ allow: false, reason: 'write' });
   });
@@ -103,7 +103,8 @@ describe('R5 scope and visibility', () => {
     expect(names({ principal: dev, env: 'test', allowWrite: true, prodValidateEnabled: true, claims })).toEqual(['r', 'v', 'w']);
     expect(names({ principal: dev, env: 'test', allowWrite: false, prodValidateEnabled: true, claims })).toEqual(['r', 'v']);
     expect(names({ principal: dev, env: 'prod', allowWrite: false, prodValidateEnabled: true, claims })).toEqual(['r', 'v']);
-    expect(names({ principal: who('pm', ['test', 'prod']), env: 'prod', allowWrite: false, prodValidateEnabled: true, claims })).toEqual([]);
+    expect(names({ principal: who('pm', ['test', 'prod']), env: 'prod', allowWrite: false, prodValidateEnabled: true, claims })).toEqual(['r', 'v']);
+    expect(names({ principal: who('qa', ['test', 'prod']), env: 'prod', allowWrite: false, prodValidateEnabled: true, claims })).toEqual([]);
     expect(tools).toEqual(before);
   });
 
@@ -120,9 +121,9 @@ describe('lookup access class (channel_lookup, TEST only)', () => {
   it.each<Role>(['dev', 'qa', 'pm'])('%s with test access is allowed in test without write flag or scope claims', (role) => {
     expect(decide(ctx(role, ['test'], 'test'))).toEqual({ allow: true });
   });
-  it.each<Role>(['dev', 'qa', 'pm'])('%s is denied in prod with reason lookup (role dev included), even with every flag on', (role) => {
+  it.each<Role>(['dev', 'qa', 'pm'])('%s is denied in prod (lookup for dev and pm, role for qa), even with every flag on', (role) => {
     const r = decide(ctx(role, ['test', 'prod'], 'prod', { allowWrite: true, prodValidateEnabled: true, claims: scopes(WRITE_SCOPE, 'channellookup.write') }));
-    expect(r).toEqual(role === 'dev' ? { allow: false, reason: 'lookup' } : { allow: false, reason: 'role' });
+    expect(r).toEqual(role === 'qa' ? { allow: false, reason: 'role' } : { allow: false, reason: 'lookup' });
   });
   it('env membership is still checked first', () => {
     expect(decide(ctx('dev', ['prod'], 'test'))).toEqual({ allow: false, reason: 'env' });
@@ -139,11 +140,11 @@ describe('extendedLookup access class (extended channel lookup, PROD only, 11-01
   const ext = tool('extendedLookup');
   const ctx = (role: Role, member: Env[], env: Env, over: Partial<Parameters<typeof decide>[0]> = {}) =>
     ({ principal: who(role, member), env, allowWrite: false, prodValidateEnabled: false, tool: ext, ...over }) as Parameters<typeof decide>[0];
-  it('dev with prod access is allowed in prod without any flag or scope claim', () => {
-    expect(decide(ctx('dev', ['prod'], 'prod'))).toEqual({ allow: true });
+  it.each<Role>(['dev', 'pm'])('%s with prod access is allowed in prod without any flag or scope claim', (role) => {
+    expect(decide(ctx(role, ['prod'], 'prod'))).toEqual({ allow: true });
   });
-  it.each<Role>(['qa', 'pm'])('%s is denied in prod by the role rule', (role) => {
-    expect(decide(ctx(role, ['prod'], 'prod'))).toEqual({ allow: false, reason: 'role' });
+  it('qa is denied in prod by the role rule', () => {
+    expect(decide(ctx('qa', ['prod'], 'prod'))).toEqual({ allow: false, reason: 'role' });
   });
   it.each<Role>(['dev', 'qa', 'pm'])('%s is denied in test with reason extendedLookup, even with every flag on', (role) => {
     expect(decide(ctx(role, ['test'], 'test', { allowWrite: true, prodValidateEnabled: true, claims: scopes(WRITE_SCOPE, 'channellookup.write') }))).toEqual({ allow: false, reason: 'extendedLookup' });
@@ -153,5 +154,31 @@ describe('extendedLookup access class (extended channel lookup, PROD only, 11-01
   });
   it('plain lookup is still denied in prod', () => {
     expect(decide({ ...ctx('dev', ['prod'], 'prod'), tool: tool('lookup') })).toEqual({ allow: false, reason: 'lookup' });
+  });
+});
+
+describe('PROD roles: dev and pm (12-04)', () => {
+  const all: Access[] = ['read', 'validate', 'write', 'lookup', 'extendedLookup'];
+  const flags = [[false, false], [true, false], [false, true], [true, true]] as const;
+  const at = (role: Role, envs: Env[], access: Access, allowWrite: boolean, prodValidateEnabled: boolean) =>
+    decide({ principal: who(role, envs), env: 'prod', allowWrite, prodValidateEnabled, tool: tool(access), claims: scopes(WRITE_SCOPE, 'channellookup.write') });
+  it('pm gets the same decision as dev for every access class and flag on prod', () => {
+    for (const access of all) for (const [aw, pv] of flags) expect(at('pm', ['test', 'prod'], access, aw, pv)).toEqual(at('dev', ['test', 'prod'], access, aw, pv));
+  });
+  it('qa is denied with reason role for every access class and flag on prod', () => {
+    for (const access of all) for (const [aw, pv] of flags) expect(at('qa', ['test', 'prod'], access, aw, pv)).toEqual({ allow: false, reason: 'role' });
+  });
+  it.each<Role>(['dev', 'pm'])('%s: write on prod is always denied with reason write', (role) => {
+    for (const [aw, pv] of flags) expect(at(role, ['prod'], 'write', aw, pv)).toEqual({ allow: false, reason: 'write' });
+  });
+  it.each<Role>(['dev', 'pm'])('%s: validate on prod is denied unless STRALFORS_PROD_VALIDATE_ENABLED', (role) => {
+    expect(at(role, ['prod'], 'validate', false, false)).toEqual({ allow: false, reason: 'validate' });
+    expect(at(role, ['prod'], 'validate', false, true)).toEqual({ allow: true });
+  });
+  it.each<Role>(['dev', 'qa', 'pm'])('%s without prod in envs is denied with reason env on prod', (role) => {
+    for (const access of all) expect(at(role, ['test'], access, true, true)).toEqual({ allow: false, reason: 'env' });
+  });
+  it('a role outside the known set is denied on prod (fail closed)', () => {
+    for (const access of all) expect(at('sa' as Role, ['test', 'prod'], access, true, true)).toEqual({ allow: false, reason: 'role' });
   });
 });

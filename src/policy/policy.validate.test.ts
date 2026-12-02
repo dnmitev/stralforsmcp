@@ -11,7 +11,7 @@ const t = (access: Access, requiredScope?: string) => ({ name: 't', access, ...(
 
 describe('decide: env x role x prodValidateEnabled x access (oracle from the rule table)', () => {
   const oracle = (role: Role, env: Env, pv: boolean, access: Access): DenyReason | undefined => {
-    if (env === 'prod' && role !== 'dev') return 'role';
+    if (env === 'prod' && role !== 'dev' && role !== 'pm') return 'role';
     if (access === 'write' && env === 'prod') return 'write';
     if (access === 'validate' && env === 'prod' && !pv) return 'validate';
     return undefined;

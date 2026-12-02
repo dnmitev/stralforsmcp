@@ -301,7 +301,7 @@ The verified identity behind a call: user id, display name, role and permitted e
 _Avoid_: user (when the token has not been verified), session
 
 **Role** (`Role`):
-`dev`, `qa` or `pm`; the coarse permission class of a principal. Only `dev` may use `prod`.
+`dev`, `qa` or `pm`; the coarse permission class of a principal. Only `dev` and `pm` may use `prod` (since 0.8.0; before that only `dev`).
 _Avoid_: group, permission
 
 **Verify code** (`VerifyCode`):
