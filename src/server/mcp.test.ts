@@ -13,7 +13,7 @@ const catalogue = [whoami, devOnly, writeTool];
 const names = async (era: (typeof ERAS)[number], fetch: typeof globalThis.fetch) => (await (await connect(era, fetch)).listTools()).tools.map((t) => t.name);
 
 // Independent oracle from the R5 rule table with claims undefined: write and requiredScope tools are always hidden; env membership; prod is dev-only.
-const oracle = (role: Role, envs: Env[], env: Env): string[] => (envs.includes(env) && (env !== 'prod' || role === 'dev') ? ['whoami'] : []);
+const oracle = (role: Role, envs: Env[], env: Env): string[] => (envs.includes(env) && (env !== 'prod' || role === 'dev' || role === 'pm') ? ['whoami'] : []);
 
 const ROWS = (['dev', 'qa', 'pm'] as const).flatMap((role) =>
   (['test', 'prod'] as const).flatMap((env) =>

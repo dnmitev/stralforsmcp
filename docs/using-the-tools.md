@@ -6,7 +6,7 @@ A practical guide for developers, QA and product managers who talk to the server
 
 | Word | Means | Where it matters |
 |---|---|---|
-| **Environment** | `test` or `prod`. Each profile talks to one environment; a server may hold TEST and PROD profiles side by side. | `whoami` shows each profile's environment. PROD is read-only and dev-only. |
+| **Environment** | `test` or `prod`. Each profile talks to one environment; a server may hold TEST and PROD profiles side by side. | `whoami` shows each profile's environment. PROD is read-only and for the `dev` and `pm` roles. |
 | **Profile** | One set of vendor credentials (for example Sweden on TEST). The profile id is chosen by whoever runs the server. | The `profile` input decides the environment of the call. **Leave it out when only one profile fits the tool**: the server uses it. |
 | **Agreement** | A customer contract at the vendor. The server knows it by a **label** the operator chose (`main`, `alt`, ...), never by its raw id. | The `agreement` input of `list_channels` and `validate_invoice`. |
 | **Channel** | A way to deliver a document (`eBrevWeMail`, `EDI`, `eInvoice`, ...). | `get_rules`, `get_example_invoice`, `list_channels`. |
@@ -84,6 +84,8 @@ Input: **exactly one** of `invoiceNumber`, `extDocumentId`, `documentId`; option
 
 ### `extended_channel_lookup` (PROD only)
 
+For the `dev` and `pm` roles. Use synthetic data or your own test data unless you are entitled to process that recipient's data: your question and the answer pass through your AI client.
+
 > On PROD, call extended_channel_lookup with candidates [{ referenceId: "first", kivraRecipient: { ssn: "<number 1>" } }, { referenceId: "company", einvoiceB2BRecipient: { lookupId: "<id>", format: "INVOICE", iso6523Code: "<scheme>" } }]. Show me the results per referenceId and any failedChannels.
 
 > Read the extended lookup <correlationId> again.
@@ -159,7 +161,7 @@ Besides tools, the server offers local, read-only extras that work even when the
 |---|---|---|
 | `unknown profile` / `profile is required` | the profile id is not configured or not one you may use (a PROD profile without PROD access), or several fit the tool (for example a TEST and a PROD one) and none was named | run `whoami`, use an id from `profiles` or leave `profile` out when only one fits |
 | `unknown agreement` / `agreement is required` | label not configured, or one is needed and none was given | ask the operator for the labels |
-| `not allowed: env` / `role` | your token has no access to this environment, or PROD needs the `dev` role | use TEST or ask for access |
+| `not allowed: env` / `role` | your token has no access to this environment, or PROD needs the `dev` or `pm` role | use TEST or ask for access |
 | `not allowed: write` / `validate` / `lookup` | the tool is disabled here (PROD never writes; PROD validate needs a flag; lookup is TEST only; `send_invoice` also needs the operator's write flag on TEST) | use TEST |
 | `not allowed: scope` | no configured profile holds the write scope | ask the operator |
 | `this profile cannot send` | the profile you chose has no write scope (another profile may) | choose another profile, or ask the operator |

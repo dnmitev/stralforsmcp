@@ -209,7 +209,7 @@ describe.each(ERAS)('through the registry and the SDK (%s)', (era) => {
     expect((r.structuredContent as { results: unknown[] }).results[0]).toMatchObject({ referenceId: REF, available: ['Kivra'] });
     expect(f.calls.started).toHaveLength(1);
   });
-  it.each<['test' | 'prod', 'dev' | 'qa' | 'pm']>([['test', 'dev'], ['test', 'qa'], ['prod', 'qa'], ['prod', 'pm']])('%s env, %s: not listed, a direct call never reaches the client', async (env, role) => {
+  it.each<['test' | 'prod', 'dev' | 'qa' | 'pm']>([['test', 'dev'], ['test', 'qa'], ['test', 'pm'], ['prod', 'qa']])('%s env, %s: not listed, a direct call never reaches the client', async (env, role) => {
     const { c, f } = await setup(env, role);
     expect((await c.listTools()).tools.map((t) => t.name)).not.toContain('extended_channel_lookup');
     expect(await call(c).then((r) => r.isError === true, () => true)).toBe(true);

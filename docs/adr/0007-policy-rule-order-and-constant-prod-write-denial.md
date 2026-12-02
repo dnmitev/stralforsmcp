@@ -8,3 +8,5 @@ The policy evaluates one tool call as environment, then role, then write, then v
 _Note, 2026-11-12: a validate rule now sits between write and scope. A validate-level tool in `prod` is denied with reason `validate` unless the prod-validate setting is on; the write constant is unchanged._
 
 _Amended 2026-12-01: the environment input of a call is the environment of the profile it uses, chosen once before the rules run (ADR 0034). Rule order and the prod write constant are unchanged; a tool is listed when it passes in at least one environment the server serves._
+
+_Amended 2026-12-02: the role rule lets `dev` and `pm` into `prod`; `qa` and any role outside the known set are denied with reason `role`. Reason: much testing has to run against PROD because of vendor specifics, and PMs do part of it (maintainer decision). Rule order and the prod write constant are unchanged, so no role ever writes in `prod`. The role set stays a code constant, not a setting._

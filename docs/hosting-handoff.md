@@ -34,7 +34,7 @@ A weekly workflow (`rescan.yml`) re-scans the published `edge` image so a newly 
 | Environment | Ingress | Who may call |
 |---|---|---|
 | TEST | internal, optionally public | all roles, TEST tools including writes (only with `STRALFORS_ALLOW_WRITE=true`, which opens exactly the send route) |
-| PROD | **internal only** (VPN) | `dev` role only, read tools plus `validate_invoice` when enabled (ADR 0007; enabling it needs a recorded vendor confirmation that the dry run creates nothing, see ADR 0017 item 7) |
+| PROD | **internal only** (VPN) | `dev` and `pm` roles (`qa` never), read tools and `extended_channel_lookup`, plus `validate_invoice` when enabled (ADR 0007; enabling it needs a recorded vendor confirmation that the dry run creates nothing, see ADR 0017 item 7) |
 
 Run TEST and PROD as separate releases with separate Secrets and, if you use IAM roles for service accounts, separate roles; this is the default and the recommended setup. The chart refuses to render PROD with a public ingress, extra hostnames, `allowWrite` or no internal ingress class. It cannot see what your internal ingress class exposes: keeping it internal is your job.
 
@@ -42,7 +42,7 @@ In a release whose profiles all use `STRALFORS_ENV`, a token's `envs` only says 
 
 ### A mixed release (TEST and PROD profiles)
 
-One release may also serve TEST and PROD profiles side by side (ADR 0034): each entry in `profiles` sets `env: test` or `env: prod` (default `stralfors.env`), and each call runs in the environment of its profile. Inside such a release the token's `envs` and the `dev` role decide who reaches the PROD profiles. Accept these consequences explicitly before you use it:
+One release may also serve TEST and PROD profiles side by side (ADR 0034): each entry in `profiles` sets `env: test` or `env: prod` (default `stralfors.env`), and each call runs in the environment of its profile. Inside such a release the token's `envs` and its role (`dev` or `pm`) decide who reaches the PROD profiles. Accept these consequences explicitly before you use it:
 
 - The whole release is a PROD release for the chart: no `allowWrite`, no public ingress, no extra hostnames, internal ingress class required. TEST callers without VPN need a separate TEST-only release.
 - PROD and TEST credentials share one pod, one ServiceAccount and one IAM role, in whatever cluster the release runs. If that is not your PROD cluster, record the acceptance with an owner, a scope and revisit triggers.
@@ -50,9 +50,13 @@ One release may also serve TEST and PROD profiles side by side (ADR 0034): each 
 
 Checks for a mixed release, in addition to [Verifying PROD](#verifying-prod):
 
-- [ ] **Tokens.** Before enabling a PROD profile, list the tokens with `prod` in their `envs` (`npm run token -- list`) and confirm each belongs to a `dev`.
+- [ ] **Tokens.** Before enabling a PROD profile, list the tokens with `prod` in their `envs` (`npm run token -- list`) and confirm each belongs to a `dev` or `pm` who should reach PROD; a `qa` with `prod` reaches nothing there.
 - [ ] **Profile environments.** The start log has one `profile.env` line per profile (id and env only) with the env you intended.
-- [ ] **Tools per caller.** A `dev` token with `test` and `prod` sees both `channel_lookup` and `extended_channel_lookup`; a token with `test` only sees no PROD-only tool, and naming a PROD profile answers `unknown profile`.
+- [ ] **Tools per caller.** A `dev` or `pm` token with `test` and `prod` sees both `channel_lookup` and `extended_channel_lookup`; a token with `test` only sees no PROD-only tool, and naming a PROD profile answers `unknown profile`.
+
+### Upgrading to 0.8.0: `pm` reaches PROD
+
+From image 0.8.0 the `pm` role has the same PROD access as `dev` (read tools, `extended_channel_lookup`, `validate_invoice` only when enabled; never writes). Before upgrading a PROD deployment, list the tokens with `prod` in their `envs` (`npm run token -- list`) and remove `prod` from every `pm` who must not reach PROD (`npm run token -- set-user --id <id> --env test`). Up to 0.7.x a `pm` with `prod` reached nothing there.
 
 ### Verifying PROD
 
@@ -60,8 +64,8 @@ Run these before colleagues use a new PROD release, and after every upgrade. Rec
 
 - [ ] **Chart refusals.** `helm template` with `stralfors.env=prod` fails with `allowWrite=true`, and fails with the public ingress enabled.
 - [ ] **Read-only from your workstation.** `live:read-check` with `STRALFORS_ENV=prod` passes for each profile and makes only GET requests ([Running against production](../README.md#running-against-production-local-read-only)).
-- [ ] **Tools.** With a `dev` token, `tools/list` on `https://<host>/mcp` shows only `whoami`, `list_channels`, `get_rules`, `get_example_invoice`, `track_document` and `search_docs`, plus `validate_invoice` only when `STRALFORS_PROD_VALIDATE_ENABLED=true`. There is no `send_invoice` and no `channel_lookup`.
-- [ ] **Roles.** A `qa` or `pm` token, or a token without `prod` in its `envs`, is refused.
+- [ ] **Tools.** With a `dev` or `pm` token, `tools/list` on `https://<host>/mcp` shows only `whoami`, `list_channels`, `get_rules`, `get_example_invoice`, `track_document` and `search_docs`, plus `validate_invoice` only when `STRALFORS_PROD_VALIDATE_ENABLED=true`. There is no `send_invoice` and no `channel_lookup`.
+- [ ] **Roles.** A `qa` token, or a token without `prod` in its `envs`, is refused.
 - [ ] **Not public.** `<host>` does not answer from outside your VPN.
 - [ ] **Alerts loaded.** The PrometheusRule of `<release>` in `<namespace>` contains `StralforsMcpWriteBlocked`, and your alert routing pages someone for `severity: critical`.
 - [ ] **Blocked-write series.** `/metrics` on the metrics port shows `stralfors_write_blocked_total 0`. Anything above 0 means follow the [runbook](runbook.md#write-blocked).

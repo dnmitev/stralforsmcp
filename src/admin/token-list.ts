@@ -127,7 +127,7 @@ export function listView(list: TokenList, now: number): ListView {
   return { users, tokens };
 }
 
-export const ACCESSES: readonly Access[] = ['read', 'validate', 'write', 'lookup'];
+export const ACCESSES: readonly Access[] = ['read', 'validate', 'write', 'lookup', 'extendedLookup'];
 export interface AccessRow { role: Role; env: Env; access: Access; result: string }
 
 const allScopes = { hasScope: () => true };

@@ -20,8 +20,8 @@ const ROWS: { role: Role; env: Env; envs: Env[]; allowed: boolean }[] = [
   { role: 'dev', env: 'prod', envs: ['prod'], allowed: true },
   { role: 'dev', env: 'test', envs: ['test'], allowed: true },
   { role: 'pm', env: 'test', envs: ['test'], allowed: true },
-  { role: 'qa', env: 'prod', envs: ['prod'], allowed: false }, // PROD is dev-only
-  { role: 'pm', env: 'prod', envs: ['prod'], allowed: false },
+  { role: 'qa', env: 'prod', envs: ['prod'], allowed: false }, // PROD roles are dev and pm (12-04)
+  { role: 'pm', env: 'prod', envs: ['prod'], allowed: true },
   { role: 'dev', env: 'prod', envs: ['test'], allowed: false }, // env not granted to this principal
   { role: 'pm', env: 'test', envs: ['prod'], allowed: false },
 ];

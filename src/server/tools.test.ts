@@ -66,7 +66,7 @@ describe('callTool', () => {
 
   it.each([
     ['env', principal('pm', ['prod']), 'test', okTool, undefined],
-    ['role', principal('pm', ['test', 'prod']), 'prod', okTool, undefined],
+    ['role', principal('qa', ['test', 'prod']), 'prod', okTool, undefined],
     ['write', principal('dev', ['test']), 'test', writeTool, undefined],
     ['scope', principal('dev', ['test']), 'test', mkDef('scoped', 'read', async () => ({ v: 1 }), 'x'), undefined],
   ] as const)('deny reason %s reaches text and audit', async (reason, p, env, def, claims) => {

@@ -17,7 +17,7 @@ const deny = (reason: DenyReason): Decision => ({ allow: false, reason });
 /** Order matters: env, role, write, validate, lookup, extendedLookup, scope. The first failing rule is the reason. */
 export function decide({ principal, env, allowWrite, prodValidateEnabled, tool, claims }: PolicyContext & { tool: ToolSpec }): Decision {
   if (!principal.envs.includes(env)) return deny('env');
-  if (env === 'prod' && principal.role !== 'dev') return deny('role');
+  if (env === 'prod' && principal.role !== 'dev' && principal.role !== 'pm') return deny('role'); // PROD roles: dev, pm (12-04); qa and any other role stay TEST-only
   const write = tool.access === 'write';
   if (write && env === 'prod') return deny('write'); // hard constant: never depends on allowWrite
   if (write && !allowWrite) return deny('write');

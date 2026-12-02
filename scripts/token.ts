@@ -159,13 +159,14 @@ function printList(list: TokenList, now: number, out: Io['out']): void {
 
 function printAccess(out: Io['out']): void {
   out(bold('access per role and environment (the user also needs that environment in --env):'));
-  out(`  ${pad('role', 5)}${pad('env', 6)}${pad('read', 11)}${pad('validate', 49)}${pad('write', 40)}lookup`);
+  out(`  ${pad('role', 5)}${pad('env', 6)}${pad('read', 11)}${pad('validate', 49)}${pad('write', 40)}${pad('lookup', 13)}extended lookup`);
   for (const role of ROLES) for (const env of ENVS) {
     const r = (a: string) => accessTable().find((x) => x.role === role && x.env === env && x.access === a)!.result;
-    out(`  ${pad(role, 5)}${pad(env, 6)}${cell(r('read'), 11)}${cell(r('validate'), 49)}${cell(r('write'), 40)}${cell(r('lookup'), 0)}`);
+    out(`  ${pad(role, 5)}${pad(env, 6)}${cell(r('read'), 11)}${cell(r('validate'), 49)}${cell(r('write'), 40)}${cell(r('lookup'), 13)}${cell(r('extendedLookup'), 0)}`);
   }
   out('  read = whoami, list_channels, get_rules, get_example_invoice, track_document, search_docs; validate = validate_invoice;');
-  out('  write = send_invoice (test only); lookup = channel_lookup (test only). Stralfors scopes of the profile apply on top.');
+  out('  write = send_invoice (test only); lookup = channel_lookup (test only); extended lookup = extended_channel_lookup (prod only).');
+  out('  Stralfors scopes of the profile apply on top.');
 }
 
 function saved(store: Store, io: Io): void {
