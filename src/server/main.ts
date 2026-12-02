@@ -196,7 +196,7 @@ export async function start(env: Record<string, string | undefined>, deps: Start
     telemetry.instruments.writeBlocked.add(0);
     for (const { id, env: profileEnv } of Object.values(config.profiles)) {
       logger.info({ profile: id, env: profileEnv }, 'profile.env'); // which env each profile serves (12-01): id and env only
-      clients.set(id, make({ config, profileId: id, logger, now, instrument: upstreamInstrument(telemetry), onBlocked: (e) => { telemetry.instruments.writeBlocked.add(1); audit.record({ ...fromBlocked(e), principal: currentPrincipal(), env: profileEnv }); }, onCredentialReload: (r) => telemetry.instruments.credentialReloads.add(1, { outcome: r.ok ? 'ok' : 'failed' }), upstreamLimit }));
+      clients.set(id, make({ config, profileId: id, logger, now, instrument: upstreamInstrument(telemetry), onBlocked: (e) => { telemetry.instruments.writeBlocked.add(1); audit.record({ ...fromBlocked(e), principal: currentPrincipal(), env: profileEnv, profile: e.profile }); }, onCredentialReload: (r) => telemetry.instruments.credentialReloads.add(1, { outcome: r.ok ? 'ok' : 'failed' }), upstreamLimit }));
     }
     if (allowWrite) {
       // write tools are listed only when a profile's real token holds the write scope (R-35): fetch each token once now, not on a request path

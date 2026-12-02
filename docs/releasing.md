@@ -46,7 +46,7 @@ Tags are mutable pointers: deploy the verified **digest**, never `latest` or `ed
 
 ## Deploying a release
 
-Install the chart from the registry at its chart version (`helm install <release> oci://ghcr.io/<owner>/charts/stralforsmcp --version <chart-version> -n <namespace> -f <values-file>`), or from a checkout at the release tag. Set `image.tag` to the version and `image.digest` to the verified digest (the chart README lists every value). TEST and PROD are separate releases with separate Secrets ([hosting handoff](hosting-handoff.md)). Before an upgrade, note the current revision: `helm history <release> -n <namespace>`.
+Install the chart from the registry at its chart version (`helm install <release> oci://ghcr.io/<owner>/charts/stralforsmcp --version <chart-version> -n <namespace> -f <values-file>`), or from a checkout at the release tag. Set `image.tag` to the version and `image.digest` to the verified digest (the chart README lists every value). TEST and PROD are separate releases with separate Secrets by default; a mixed release with TEST and PROD profiles is allowed under the conditions in the [hosting handoff](hosting-handoff.md#a-mixed-release-test-and-prod-profiles) (ADR 0034). Before an upgrade, note the current revision: `helm history <release> -n <namespace>`.
 
 ## Rolling back
 

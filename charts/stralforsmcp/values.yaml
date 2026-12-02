@@ -20,6 +20,7 @@ profiles: []
 #   country: XX
 #   secretName: example-profile-creds
 #   passphrase: false
+#   env: prod   # optional; default stralfors.env
 
 tokenList:
   secretName: ""

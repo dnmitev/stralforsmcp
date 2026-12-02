@@ -139,6 +139,10 @@ spec:
               value: {{ $d }}/client.pem
             - name: {{ $p }}_KEY_FILE
               value: {{ $d }}/client.key
+            {{- with .env }}
+            - name: {{ $p }}_ENV
+              value: {{ . | quote }}
+            {{- end }}
             {{- if .passphrase }}
             - name: {{ $p }}_KEY_PASSPHRASE_FILE
               value: {{ $d }}/key-passphrase
