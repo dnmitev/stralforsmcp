@@ -30,13 +30,13 @@
     "@modelcontextprotocol/client": "2.4.0",
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
-    "@types/node": "26.6.6",
-    "@vitest/coverage-v8": "5.1.1",
+    "@types/node": "26.6.11",
+    "@vitest/coverage-v8": "5.1.2",
     "esbuild": "0.28.2",
     "fflate": "0.8.3",
     "oxlint": "1.95.0",
     "typescript": "7.0.2",
-    "vitest": "5.1.1",
+    "vitest": "5.1.2",
     "yaml": "2.9.1"
   },
   "dependencies": {
