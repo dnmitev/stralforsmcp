@@ -8,7 +8,7 @@ COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --ignore-scripts
 
 # Runtime: distroless Node 26, non-root (uid 65532), no shell. Entrypoint of the base image is node.
-FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:856db4bb580bcae43603aeba041fb63ed778add6d65a48a09dcdf6005a271b2c
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:98f3e55809fbef854a14bbcfc7a83e70906ff818643b60ff1c997a1c9ff49ac9
 ARG VERSION=0.0.0
 ARG REVISION=unknown
 LABEL org.opencontainers.image.source="https://github.com/dnmitev/stralforsmcp" \
